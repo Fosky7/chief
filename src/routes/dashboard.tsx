@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -201,6 +202,10 @@ async function loadViewerBills(): Promise<{ viewer: Viewer | null; bills: Bill[]
 }
 
 function DashboardPage() {
+  // Only an account whose profile role is "admin" ever sees the review
+  // shortcut here; everyone else gets the ordinary dashboard with no admin
+  // navigation anywhere on the page.
+  const { isAdmin } = useAuth();
   const [status, setStatus] = useState<LoadStatus>("loading");
   const [bills, setBills] = useState<Bill[]>([]);
   const [viewer, setViewer] = useState<Viewer | null>(null);
@@ -277,7 +282,18 @@ function DashboardPage() {
             </p>
           ) : null}
         </div>
-        <PostBillLink className="w-full shrink-0 sm:w-auto" label="New bill" />
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          {isAdmin ? (
+            <a
+              href="/admin"
+              data-testid="dashboard-admin-link"
+              className="inline-flex items-center justify-center rounded-full border border-border bg-background px-5 py-2.5 text-sm font-semibold text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              Review queue
+            </a>
+          ) : null}
+          <PostBillLink className="w-full shrink-0 sm:w-auto" label="New bill" />
+        </div>
       </section>
 
       <div className="mt-8" aria-busy={status === "loading"}>

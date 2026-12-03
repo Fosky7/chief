@@ -68,11 +68,14 @@ const serverSnapshot: AuthSnapshot = {
   loading: true,
 };
 
+/**
+ * Role captured at sign-up. This is client-controlled data, so it may only
+ * describe the *self-selected* account type — never admin. Admin rights live
+ * exclusively in `public.profiles.role`, which is protected by RLS.
+ */
 function metadataRole(user: User | null): UserRole | null {
   const raw = user?.user_metadata?.role;
-  return raw === "donor" || raw === "bill_requester" || raw === "admin"
-    ? raw
-    : null;
+  return raw === "donor" || raw === "bill_requester" ? raw : null;
 }
 
 async function loadProfile(user: User | null): Promise<AuthProfile | null> {
@@ -88,7 +91,9 @@ async function loadProfile(user: User | null): Promise<AuthProfile | null> {
   } catch (err) {
     console.warn("[auth] Could not load profile", err);
   }
-  // Fall back to the role captured at sign up so the UI stays usable.
+  // The profile row could not be read. Fall back to the self-selected sign-up
+  // role (never admin) so the UI stays usable; an account that never chose a
+  // role stays null and therefore non-admin.
   return { id: user.id, role: metadataRole(user), email: user.email ?? null };
 }
 
@@ -163,6 +168,27 @@ async function refreshProfile() {
   setState({ profile });
 }
 
+/**
+ * Re-reads the signed-in user's profile row so a freshly promoted admin (or a
+ * revoked one) is reflected without a full page reload. Safe to call anytime.
+ */
+export async function refreshAuthProfile() {
+  await refreshProfile();
+}
+
+/**
+ * Resolves the effective role of a signed-in account from the RLS-protected
+ * `public.profiles` row (falling back to the self-selected sign-up role, which
+ * can never be admin). Route guards use this so the decision is made as part of
+ * routing — before the guarded page renders — instead of relying on a React
+ * render pass that may never redirect.
+ */
+export async function resolveUserRole(user: User | null): Promise<UserRole | null> {
+  if (!user) return null;
+  const profile = await loadProfile(user);
+  return profile?.role ?? null;
+}
+
 /* -------------------------------- hooks -------------------------------- */
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -183,14 +209,17 @@ export function useAuth() {
     () => serverSnapshot,
   );
 
+  // Admin comes from the profile row only (RLS-protected). Sign-up metadata can
+  // never promote an account: a null/unknown profile stays non-admin.
   const role: UserRole | null =
     snapshot.profile?.role ?? metadataRole(snapshot.user);
+  const isAdmin = role === "admin";
 
   return {
     ...snapshot,
     role,
     isAuthenticated: Boolean(snapshot.user),
-    isAdmin: role === "admin",
+    isAdmin,
     isDonor: role === "donor",
     isBillRequester: role === "bill_requester",
     signIn,

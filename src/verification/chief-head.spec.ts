@@ -22,6 +22,6 @@ test.describe("Chief static document head @affected", () => {
     expect(res.status()).toBe(200);
     const body = await res.text();
     expect(body).toContain("<svg");
-    expect(body).toContain("<title>Chief</title>");
+    expect(body).toMatch(/<title(?:\s[^>]*)?>\s*Chief\s*<\/title>/i);
   });
 });

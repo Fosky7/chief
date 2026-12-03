@@ -12,7 +12,18 @@ export type ApprovedBill = {
   goal: number;
   raised: number;
   image: string | null;
+  /** True only for built-in example cards, never for live database rows. */
+  isExample?: boolean;
 };
+
+/**
+ * Explicit lifecycle of the live catalogue read:
+ * - `loading`  a request is in flight
+ * - `ready`    the request succeeded and there is at least one bill
+ * - `empty`    the request succeeded and the catalogue is genuinely empty
+ * - `error`    the request failed; `bills` holds labelled example cards
+ */
+export type ApprovedBillsStatus = "loading" | "ready" | "empty" | "error";
 
 export type UseApprovedBillsResult = {
   bills: ApprovedBill[];
@@ -22,6 +33,15 @@ export type UseApprovedBillsResult = {
   error: string | null;
   /** True when the deck is showing built-in sample bills instead of live data. */
   isSample: boolean;
+  status: ApprovedBillsStatus;
+  /** The live read succeeded and returned nothing - calm empty state, no banner. */
+  isEmpty: boolean;
+  /** The live read actually failed - the only case that shows the fallback banner. */
+  isError: boolean;
+  /** A retry is running after a previous attempt finished. */
+  isRetrying: boolean;
+  /** Alias of `refresh` used by the "Try again" action. */
+  retry: () => Promise<void>;
   refresh: () => Promise<void>;
 };
 
@@ -58,7 +78,8 @@ export function normalizeBillRow(row: Row): ApprovedBill {
   };
 }
 
-const fallbackBills: ApprovedBill[] = sampleBills.map((b) => ({ ...b }));
+/** Built-in example cards, always flagged so the UI can label them. */
+const fallbackBills: ApprovedBill[] = sampleBills.map((b) => ({ ...b, isExample: true }));
 
 // Loosely typed handle so the query works regardless of generated table types.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -66,17 +87,21 @@ const db = supabase as any;
 
 /**
  * Loads bills with status "approved" that still need funding.
- * Falls back to sample bills when none exist or the backend is unreachable,
- * so the discover deck is never empty.
+ *
+ * The result distinguishes three very different situations so callers never
+ * confuse them: a successful load with bills (`ready`), a successful load with
+ * nothing in the catalogue (`empty` - no failure banner), and a failed read
+ * (`error` - labelled example cards plus the retry banner).
  */
 export function useApprovedBills(): UseApprovedBillsResult {
-  const [bills, setBills] = useState<ApprovedBill[]>(fallbackBills);
-  const [isSample, setIsSample] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [bills, setBills] = useState<ApprovedBill[]>([]);
+  const [isSample, setIsSample] = useState(false);
+  const [status, setStatus] = useState<ApprovedBillsStatus>("loading");
+  const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    setLoading(true);
+    setStatus("loading");
     try {
       const { data, error: queryError } = await db
         .from("bills")
@@ -90,20 +115,17 @@ export function useApprovedBills(): UseApprovedBillsResult {
         .map(normalizeBillRow)
         .filter((b) => b.goal > 0 && b.raised < b.goal);
 
-      if (live.length > 0) {
-        setBills(live);
-        setIsSample(false);
-      } else {
-        setBills(fallbackBills);
-        setIsSample(true);
-      }
       setError(null);
+      setIsSample(false);
+      setBills(live);
+      setStatus(live.length > 0 ? "ready" : "empty");
     } catch (e) {
       setBills(fallbackBills);
       setIsSample(true);
       setError(e instanceof Error ? e.message : "Could not load bills");
+      setStatus("error");
     } finally {
-      setLoading(false);
+      setAttempted(true);
     }
   }, []);
 
@@ -111,7 +133,22 @@ export function useApprovedBills(): UseApprovedBillsResult {
     void refresh();
   }, [refresh]);
 
-  return { bills, data: bills, loading, isLoading: loading, error, isSample, refresh };
+  const loading = status === "loading";
+
+  return {
+    bills,
+    data: bills,
+    loading,
+    isLoading: loading,
+    error,
+    isSample,
+    status,
+    isEmpty: status === "empty",
+    isError: status === "error",
+    isRetrying: loading && attempted,
+    retry: refresh,
+    refresh,
+  };
 }
 
 export default useApprovedBills;

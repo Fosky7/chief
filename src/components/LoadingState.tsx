@@ -11,6 +11,8 @@ export type LoadingStateProps = {
   compact?: boolean;
   /** Optional visual shown instead of the spinner. */
   icon?: ReactNode;
+  /** `sm` shrinks the spinner and label for inline spots such as a retry button. */
+  size?: 'md' | 'sm';
   className?: string;
   /** Stable hook used by the browser verification specs. */
   testId?: string;
@@ -30,10 +32,12 @@ export function LoadingState({
   rows = 3,
   compact = false,
   icon,
+  size = 'md',
   className,
   testId = 'loading-state',
 }: LoadingStateProps) {
   const skeletonRows = Math.max(1, Math.round(rows));
+  const small = size === 'sm';
 
   return (
     <div
@@ -51,14 +55,20 @@ export function LoadingState({
         ) : (
           <span
             aria-hidden='true'
-            className='h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-border border-t-primary motion-reduce:animate-none'
+            className={`${
+              small ? 'h-4 w-4 border-2' : 'h-5 w-5 border-2'
+            } shrink-0 animate-spin rounded-full border-border border-t-primary motion-reduce:animate-none`}
           />
         )}
-        <p className='text-base font-semibold text-foreground'>{label}</p>
+        <p className={`${small ? 'text-sm' : 'text-base'} font-semibold text-foreground`}>{label}</p>
       </div>
 
       {description ? (
-        <p className='mt-2 pl-8 text-sm leading-relaxed text-muted-foreground'>{description}</p>
+        <p
+          className={`mt-2 text-sm leading-relaxed text-muted-foreground ${small ? 'pl-7' : 'pl-8'}`}
+        >
+          {description}
+        </p>
       ) : null}
 
       {compact ? null : (

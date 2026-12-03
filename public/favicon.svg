@@ -1,7 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Chief">
-  <title>Chief</title>
-  <rect width="64" height="64" rx="14" fill="#0f172a"/>
-  <path d="M14 34c0-10 8-18 18-18s18 8 18 18v2H14v-2z" fill="#f59e0b"/>
-  <path d="M10 38h44a2 2 0 0 1 0 4H10a2 2 0 0 1 0-4z" fill="#fbbf24"/>
-  <circle cx="32" cy="14" r="3" fill="#fbbf24"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40" role="img" aria-labelledby="chief-favicon-title">
+  <title id="chief-favicon-title">Chief</title>
+  <defs>
+    <linearGradient id="chief-brand-gradient" x1="3" y1="3" x2="37" y2="37" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6d28d9"/>
+      <stop offset="0.55" stop-color="#c026d3"/>
+      <stop offset="1" stop-color="#f97316"/>
+    </linearGradient>
+  </defs>
+  <rect width="40" height="40" rx="10" fill="url(#chief-brand-gradient)"/>
+  <path d="M20 11.5 7.5 17.6 20 23.7l12.5-6.1L20 11.5Z" fill="#fff"/>
+  <path d="M12.6 20.4v5.1c0 1.9 3.3 3.9 7.4 3.9s7.4-2 7.4-3.9v-5.1L20 24l-7.4-3.6Z" fill="#fff" fill-opacity=".85"/>
+  <path d="M31.2 18.3v6.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="31.2" cy="26.2" r="1.6" fill="#fbbf24"/>
 </svg>

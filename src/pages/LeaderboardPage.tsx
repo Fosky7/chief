@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { EmptyState } from "@/components/EmptyState";
+import { LoadingState } from "@/components/LoadingState";
+import { useAuth } from "@/hooks/useAuth";
 import { fetchLeaderboard, formatAmount, type LeaderboardEntry } from "@/lib/leaderboard";
 
 type LoadStatus = "loading" | "ready" | "error";
 
 /**
- * Public leaderboard: the top 100 givers, ranked by the total amount donated.
+ * Leaderboard: the top 100 givers, ranked by the total amount donated.
+ *
+ * Signed-in only. Signed-out visitors get an inline sign-in prompt instead of
+ * the ranking (the page never redirects away), so the data source is never
+ * called for them. Signed-in members see the ranked list, or "No givers yet".
  *
  * Deliberately router-agnostic (no Link imports) so it can be mounted from the
  * file-based route without depending on generated route typings.
  */
 export default function LeaderboardPage() {
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [status, setStatus] = useState<LoadStatus>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -35,13 +43,16 @@ export default function LeaderboardPage() {
   }, []);
 
   useEffect(() => {
+    if (authLoading || !isAuthenticated) return;
     void load();
-  }, [load]);
+  }, [authLoading, isAuthenticated, load]);
 
   const combinedTotal = useMemo(
     () => entries.reduce((sum, entry) => sum + entry.total, 0),
     [entries],
   );
+
+  const signedIn = !authLoading && isAuthenticated;
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-10 sm:pt-14">
@@ -57,13 +68,51 @@ export default function LeaderboardPage() {
         </p>
       </section>
 
-      {status === "loading" ? <LoadingState /> : null}
+      {authLoading ? (
+        <LoadingState
+          className="mt-10"
+          label="Checking your account…"
+          description="Confirming your sign-in so the ranking is only shown to members."
+          rows={4}
+          testId="leaderboard-auth-loading"
+        />
+      ) : null}
 
-      {status === "error" ? <ErrorState message={errorMessage} onRetry={load} /> : null}
+      {!authLoading && !isAuthenticated ? <SignInPrompt /> : null}
 
-      {status === "ready" && entries.length === 0 ? <EmptyState /> : null}
+      {signedIn && status === "loading" ? (
+        <LoadingState
+          className="mt-10"
+          label="Loading the leaderboard…"
+          description="Ranking givers by the total they have donated."
+          rows={5}
+          testId="leaderboard-loading"
+        />
+      ) : null}
 
-      {status === "ready" && entries.length > 0 ? (
+      {signedIn && status === "error" ? (
+        <ErrorState message={errorMessage} onRetry={load} />
+      ) : null}
+
+      {signedIn && status === "ready" && entries.length === 0 ? (
+        <EmptyState
+          className="mt-10"
+          dense
+          testId="leaderboard-empty"
+          title="No givers yet"
+          description="As soon as donations start coming in, the top 100 givers will be ranked here."
+          action={
+            <a
+              href="/"
+              className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white"
+            >
+              Back to home
+            </a>
+          }
+        />
+      ) : null}
+
+      {signedIn && status === "ready" && entries.length > 0 ? (
         <>
           <div className="mt-8 flex flex-col gap-1 rounded-2xl border border-border bg-card px-4 py-3 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
             <p className="text-sm font-semibold text-foreground">
@@ -124,32 +173,21 @@ function LeaderboardRow({ entry, rank }: { entry: LeaderboardEntry; rank: number
   );
 }
 
-function LoadingState() {
-  return (
-    <div data-testid="leaderboard-loading" aria-busy="true" className="mt-8 space-y-2">
-      <span className="sr-only">Loading the leaderboard…</span>
-      {Array.from({ length: 6 }).map((_, index) => (
-        <div key={index} className="h-16 animate-pulse rounded-xl bg-muted" />
-      ))}
-    </div>
-  );
-}
-
-function EmptyState() {
+function SignInPrompt() {
   return (
     <div
-      data-testid="leaderboard-empty"
+      data-testid="leaderboard-signin-prompt"
       className="mt-10 rounded-2xl border border-border bg-card px-6 py-10 text-center"
     >
-      <p className="text-base font-semibold text-foreground">No givers yet</p>
+      <p className="text-base font-semibold text-foreground">Sign in to see the leaderboard</p>
       <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-        As soon as donations start coming in, the top 100 givers will be ranked here.
+        The ranked givers are only visible to signed-in members.
       </p>
       <a
-        href="/"
+        href="/sign-in"
         className="mt-6 inline-flex items-center justify-center rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white"
       >
-        Back to home
+        Sign in
       </a>
     </div>
   );

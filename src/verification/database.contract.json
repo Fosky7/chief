@@ -26,6 +26,17 @@
         "status": "pending"
       }
     },
+    "leaderboard": {
+      "kind": "read-only projection (not a stored table)",
+      "reads": "donations",
+      "ranking": "top 100 donors by summed paid donation amount, highest first",
+      "writes": "none — browser specs never insert, update or delete leaderboard rows",
+      "fixture": {
+        "source": "the disposable donations fixture above",
+        "status": "success",
+        "note": "Disposable test data only. The leaderboard specs read the rendered ranking and never seed rows of their own; when the disposable account has no paid donations the honest 'No givers yet' empty state is the correct outcome, and no production schema or app behaviour depends on this entry."
+      }
+    },
     "profiles": {
       "key": "id",
       "owner": "id"

@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowUpRight, Compass, LayoutDashboard, LogIn, LogOut, Plus, ShieldCheck, Trophy } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { resolveReviewer } from "@/services/admin";
 import { ChiefLogo } from "@/components/ChiefLogo";
-
-type SessionUser = { id: string; email: string | null };
+import { useAuth } from "@/hooks/useAuth";
 
 // Dropdown rows: generous tap target, high-contrast label and a clearly
 // tinted icon tile so every tab reads well against the solid panel background.
@@ -16,53 +14,6 @@ const itemActive = "bg-primary/15 text-primary ring-1 ring-inset ring-primary/30
 const iconWrap =
   "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors group-hover:bg-primary/20";
 
-function useSessionUser() {
-  const [user, setUser] = useState<SessionUser | null>(null);
-  const [checked, setChecked] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (!active) return;
-        const u = data.session?.user;
-        setUser(u ? { id: u.id, email: u.email ?? null } : null);
-        setChecked(true);
-      })
-      .catch(() => active && setChecked(true));
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      const u = session?.user;
-      setUser(u ? { id: u.id, email: u.email ?? null } : null);
-      setChecked(true);
-    });
-    return () => {
-      active = false;
-      data.subscription.unsubscribe();
-    };
-  }, []);
-
-  return { user, checked };
-}
-
-function useIsAdmin(userId: string | null) {
-  const [isAdmin, setIsAdmin] = useState(false);
-  useEffect(() => {
-    let active = true;
-    if (!userId) {
-      setIsAdmin(false);
-      return;
-    }
-    resolveReviewer()
-      .then((r) => active && setIsAdmin(Boolean(r?.isAdmin)))
-      .catch(() => active && setIsAdmin(false));
-    return () => {
-      active = false;
-    };
-  }, [userId]);
-  return isAdmin;
-}
 
 /** Three bars that morph into an X when the menu is open. */
 function HamburgerIcon({ open }: { open: boolean }) {
@@ -79,8 +30,13 @@ function HamburgerIcon({ open }: { open: boolean }) {
 export function NavBar() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
-  const { user, checked } = useSessionUser();
-  const isAdmin = useIsAdmin(user?.id ?? null);
+  // Admin status comes from the one shared auth store, whose role is read from
+  // the caller's own profile row (enforced by RLS). Until that resolves,
+  // `isAdmin` is false, so the Admin row can never flash for a signed-out or
+  // non-admin visitor — and it is never rendered at all for them.
+  const { user: authUser, isAdmin, loading: authLoading } = useAuth();
+  const user = authUser ? { id: authUser.id, email: authUser.email ?? null } : null;
+  const checked = !authLoading;
 
   // The public leaderboard is intentionally reachable from the HOME page menu
   // dropdown only (plus the site footer) — never from an inner page's menu.

@@ -267,42 +267,6 @@ function HomePage() {
               </a>
             </div>
 
-            <p className="mt-4 text-sm text-muted-foreground">
-              Have a bill that needs paying?{" "}
-              <Link
-                to="/auth"
-                data-testid="home-post-bill-link"
-                className="font-semibold text-primary underline-offset-4 transition-colors hover:underline"
-              >
-                Post a bill
-              </Link>
-            </p>
-
-            <p className="mt-2 text-sm text-muted-foreground">
-              Already have an account?{" "}
-              <Link
-                to="/signin"
-                className="font-semibold text-primary underline-offset-4 transition-colors hover:underline"
-              >
-                Sign in
-              </Link>
-              <span aria-hidden="true" className="mx-2">·</span>
-              <Link
-                to="/sign-in"
-                className="font-semibold text-primary underline-offset-4 transition-colors hover:underline"
-              >
-                Donor sign-in
-              </Link>
-              <span aria-hidden="true" className="mx-2">·</span>
-              <Link
-                to="/dashboard"
-                data-testid="home-dashboard-link"
-                className="font-semibold text-primary underline-offset-4 transition-colors hover:underline"
-              >
-                Go to your home
-              </Link>
-            </p>
-
             <div className="mt-10 flex items-center gap-4">
               <div className="flex -space-x-3" aria-hidden="true">
                 {donorInitials.map((d) => (

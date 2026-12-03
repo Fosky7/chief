@@ -4,7 +4,7 @@ test('real sign-in, personal records and sign-out @authenticated @affected', asy
   const email = process.env.E2E_USER_EMAIL;
   const password = process.env.E2E_USER_PASSWORD;
   if (!email || !password) throw new Error('[kross:runner] disposable account credentials unavailable');
-  await page.goto("/sign-in");
+  await page.goto("/signin");
   const emailField = page.locator('input[type="email"]').filter({visible:true});
   const passwordField = page.locator('input[type="password"]').filter({visible:true});
   await expect(emailField).toHaveCount(1);
@@ -18,9 +18,9 @@ test('real sign-in, personal records and sign-out @authenticated @affected', asy
   const session = await response.json();
   expect(session.user?.id).toBeTruthy();
   const revealLogout = async () => {
-    const out = page.getByRole('button', {name:/sign out|log out|logout/i}).first().or(page.getByRole('link',{name:/sign out|log out|logout/i}));
+    const out = page.getByRole('button', {name:/sign out|log out|logout/i}).first().or(page.getByRole('link',{name:/sign out|log out|logout/i})).first();
     if (!(await out.isVisible())) {
-      const menu = page.getByRole('button',{name:/^(open menu|toggle menu|menu|account menu|user menu)$/i}).first();
+      const menu = page.getByRole('button',{name:/^(open menu|toggle menu|menu|account menu|user menu)$/i});
       if (await menu.count()===1) await menu.click();
     }
     await expect(out).toBeVisible();
@@ -30,10 +30,18 @@ test('real sign-in, personal records and sign-out @authenticated @affected', asy
   await page.reload();
   const logout = await revealLogout();
   await logout.click();
-  await expect(page.getByRole('button',{name:/^(sign in|log in|login)$/i}).first().or(page.getByRole('link',{name:/^(sign in|log in|login)$/i}))).toBeVisible();
+  const revealLogin = async () => {
+    const login = page.getByRole('button',{name:/^(sign in|log in|login)$/i}).filter({visible:true}).first().or(page.getByRole('link',{name:/^(sign in|log in|login)$/i}).filter({visible:true}).first()).first();
+    if (!(await login.isVisible().catch(() => false))) {
+      const menu = page.getByRole('button',{name:/^(open menu|toggle menu|menu|navigation menu|main menu)$/i}).filter({visible:true});
+      if (await menu.count()===1) await menu.click();
+    }
+    return login;
+  };
+  await expect(await revealLogin()).toBeVisible();
 });
 test('invalid sign-in input is rejected without a write @affected', async ({ page }) => {
-  await page.goto("/sign-in");
+  await page.goto("/signin");
   let writes = 0;
   await page.route('**/*', route => {
     if (route.request().method()==='POST' && /auth\/v1\/token|rest\/v1/.test(route.request().url())) { writes++; return route.abort(); }

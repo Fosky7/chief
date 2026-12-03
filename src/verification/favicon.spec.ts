@@ -17,7 +17,7 @@ test.describe("Chief document shell & favicon @affected", () => {
     expect(res.ok()).toBeTruthy();
     const body = await res.text();
     expect(body).toContain("<svg");
-    expect(body).toContain("<title>Chief</title>");
+    expect(body).toMatch(/<title(?:\s[^>]*)?>\s*Chief\s*<\/title>/i);
   });
 
   test("no legacy brand name anywhere in the rendered page @affected", async ({ page }) => {

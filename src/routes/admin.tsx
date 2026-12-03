@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Check, X, Settings } from "lucide-react";
+import { ProtectedRoute } from "@/components/ProtectedRoute";
 import {
   approveBill,
   fetchReviewQueue,
@@ -28,7 +29,22 @@ const MESSAGES: Record<string, string> = {
   paid: "Paid out",
 };
 
+/**
+ * /admin is admin-only. Signed-out visitors are sent to the sign-in page (and
+ * returned here afterwards); signed-in accounts without the admin role are
+ * sent to their own dashboard. Only an account whose profile role is "admin"
+ * ever renders the review queue — and the database RLS policies independently
+ * reject non-admin reads/writes, so hiding the page is never the only defence.
+ */
 function AdminPage() {
+  return (
+    <ProtectedRoute roles="admin">
+      <AdminReviewQueue />
+    </ProtectedRoute>
+  );
+}
+
+function AdminReviewQueue() {
   const [reviewer, setReviewer] = useState<Reviewer | null>(null);
   const [bills, setBills] = useState<ReviewBill[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,7 +120,16 @@ function AdminPage() {
     }
   }
 
-  const isAdmin = !!reviewer?.isAdmin;
+  // Defence in depth: the route guard already keeps signed-out visitors and
+  // non-admins away, but the queue itself must never render for an account the
+  // backend says is not an admin (for example a role revoked while open).
+  if (reviewer && !reviewer.isAdmin) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-24 text-center text-muted-foreground">
+        <p role="status">This area is for admins only.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10">
@@ -112,22 +137,6 @@ function AdminPage() {
         <Settings className="h-7 w-7 text-emerald-500" />
         <h1 className="text-3xl font-bold tracking-tight">Bills awaiting review</h1>
       </div>
-
-      {!loading && !isAdmin && (
-        <div
-          data-testid="admins-only"
-          className="mb-8 rounded-xl border border-amber-400/40 bg-amber-50 p-5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
-        >
-          <p className="text-lg font-semibold">Admins only</p>
-          <p className="mt-1 text-sm">
-            You need an admin account to review real submissions. Below is a demo queue with sample
-            bills — actions here are not saved.
-          </p>
-          <Link to="/" className="mt-3 inline-block text-sm font-medium underline">
-            Back to home
-          </Link>
-        </div>
-      )}
 
       {loading ? (
         <p className="text-muted-foreground">Loading review queue…</p>

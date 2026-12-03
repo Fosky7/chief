@@ -2,6 +2,8 @@ import { useId, type CSSProperties, type HTMLAttributes, type SVGProps } from "r
 
 /**
  * Chief brand mark: a graduation cap resting on a rounded gradient tile.
+ * The same simplified 40 × 40 artwork is used by public/favicon.svg so the
+ * browser tab and the home-page brand remain visually consistent.
  *
  * - Decorative by default (aria-hidden="true") because it is normally placed
  *   inside a link/heading that already carries an accessible name.

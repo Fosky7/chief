@@ -31,6 +31,25 @@ const roles: Array<{
   },
 ];
 
+/**
+ * Where to go after a successful sign-in. A guarded page (for example the admin
+ * dashboard) sends visitors here with `?redirect=/admin`, so an admin bounced to
+ * sign-in still lands on the page they asked for. Only internal, absolute paths
+ * are honoured, so the parameter can never act as an open redirect.
+ */
+function destinationAfterSignIn(): string {
+  if (typeof window === "undefined") return "/";
+  try {
+    const requested = new URLSearchParams(window.location.search).get("redirect");
+    if (requested && requested.startsWith("/") && !requested.startsWith("//")) {
+      return requested;
+    }
+  } catch {
+    // A malformed query string simply falls through to the home page.
+  }
+  return "/";
+}
+
 function AuthPage() {
   const navigate = useNavigate();
   const { signIn, signUp } = useAuth();
@@ -62,7 +81,9 @@ function AuthPage() {
     try {
       if (mode === "signIn") {
         await signIn({ email, password });
-        await navigate({ to: "/" });
+        // Return the visitor to the page they originally asked for (/admin for
+        // admins bounced to sign-in), otherwise the home page as before.
+        await navigate({ to: destinationAfterSignIn() as "/" });
         return;
       }
 

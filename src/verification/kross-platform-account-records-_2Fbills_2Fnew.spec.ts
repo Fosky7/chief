@@ -6,14 +6,14 @@ declare const Buffer: { from(value: string, encoding: string): Uint8Array & { bu
 type Row = Record<string, unknown>;
 const ADDRESS = "/bills/new";
 const TABLE = "bills";
-const DECLARED_OWNER = "requester_id";
+const DECLARED_OWNER = "id";
 const OWNER_NAMES = ['user_id','owner_id','created_by','author_id','requester_id','profile_id','account_id','member_id','uid','id'];
 const DISPLAY_FIELDS = ['title','name','display_name','label','heading','description'];
 
 async function signIn(page: Page, request: APIRequestContext, backend: string, key: string, email: string, password: string) {
-  await page.goto("/signin", { waitUntil: 'domcontentloaded' });
-  const emailField = page.locator('input[type="email"]').filter({ visible: true });
-  const passwordField = page.locator('input[type="password"]').filter({ visible: true });
+  await page.goto("/auth", { waitUntil: 'domcontentloaded' });
+  const emailField = page.getByRole('textbox', {name:/email/i}).filter({ visible: true });
+  const passwordField = page.getByLabel(/password/i).filter({ visible: true });
   await expect(emailField).toHaveCount(1);
   await expect(passwordField).toHaveCount(1);
   await emailField.fill(email);
@@ -80,7 +80,7 @@ async function checkRecords(page: Page, request: APIRequestContext, backend: str
   expect(backendRows, 'Independent readback must return exactly the records requested by the page').toEqual(appRows);
   const scopedInQuery = [...url.searchParams.entries()].some(([column, value]) => OWNER_NAMES.includes(column) && value === 'eq.' + session.id);
   expect(scopedInQuery || backendRows.every(row => ownerOf(row) === session.id), 'Every returned record must belong to the signed-in account').toBe(true);
-  await expect(page.locator('body')).not.toBeEmpty();
+  await expect(page.getByRole('main').or(page.getByRole('heading')).filter({visible:true})).not.toHaveCount(0);
   await expect(page.getByText(/something went wrong|failed to load|error loading/i)).toHaveCount(0);
   if (!backendRows.length) {
     await expect(page.getByText(/\b(no|none|nothing|empty)\b|\b0\s+[a-z]/i).first(), 'An empty account result must have a visible empty state').toBeVisible();

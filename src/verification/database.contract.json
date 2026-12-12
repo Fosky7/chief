@@ -1,45 +1,92 @@
 {
-  "tables": {
-    "bills": {
-      "key": "id",
+  "flowFixtures": [
+    {
+      "table": "bills",
       "owner": "requester_id",
-      "fixture": {
-        "title": "E2E disposable bill",
-        "category": "Utilities",
-        "goal_amount": 5000,
-        "status": "pending"
-      }
-    },
-    "donations": {
       "key": "id",
-      "owner": "donor_id",
-      "writes": "server-only (paystack-webhook edge function)",
-      "fixture": {
-        "bill_id": {
-          "from": "bills",
-          "field": "id",
-          "uuid": true,
-          "note": "Reference the id of the bill this run created through the UI (bills fixture above); never hardcode a foreign id."
-        },
-        "amount": 1000,
+      "env": "E2E_DISPOSABLE_PENDING_BILL_ID",
+      "values": {
+        "title": "E2E disposable pending bill",
+        "description": "Disposable fixture bill in a pending moderation state. Created only for browser verification. Safe to delete.",
+        "category": "Utilities",
+        "city": "Lagos",
+        "goal_amount": 2500,
+        "raised_amount": 0,
         "currency": "NGN",
         "status": "pending"
       }
     },
-    "leaderboard": {
-      "kind": "read-only projection (not a stored table)",
-      "reads": "donations",
-      "ranking": "top 100 donors by summed paid donation amount, highest first",
-      "writes": "none — browser specs never insert, update or delete leaderboard rows",
-      "fixture": {
-        "source": "the disposable donations fixture above",
-        "status": "success",
-        "note": "Disposable test data only. The leaderboard specs read the rendered ranking and never seed rows of their own; when the disposable account has no paid donations the honest 'No givers yet' empty state is the correct outcome, and no production schema or app behaviour depends on this entry."
+    {
+      "table": "bills",
+      "owner": "requester_id",
+      "key": "id",
+      "env": "E2E_DISPOSABLE_FUNDED_BILL_ID",
+      "values": {
+        "title": "E2E disposable funded bill",
+        "description": "Disposable fixture bill in an approved/funded state with a non-zero amount. Created only for browser verification. Safe to delete.",
+        "category": "Utilities",
+        "city": "Lagos",
+        "goal_amount": 5000,
+        "raised_amount": 5000,
+        "currency": "NGN",
+        "status": "approved"
       }
-    },
+    }
+  ],
+  "tables": {
     "profiles": {
       "key": "id",
-      "owner": "id"
+      "seed": [
+        {
+          "id": "e2e00000-0000-4000-8000-000000000001",
+          "display_name": "E2E Disposable Giver",
+          "full_name": "E2E Disposable Giver"
+        }
+      ],
+      "teardown": {
+        "delete": { "id": "e2e00000-0000-4000-8000-000000000001" }
+      }
+    },
+    "bills": {
+      "key": "id",
+      "seed": [
+        {
+          "id": "e2e00000-0000-4000-8000-000000000201",
+          "requester_id": "e2e00000-0000-4000-8000-000000000001",
+          "title": "E2E disposable fixture bill",
+          "description": "Disposable fixture row used only by browser verification. Safe to delete.",
+          "category": "Utilities",
+          "city": "Lagos",
+          "goal_amount": 2500,
+          "currency": "NGN",
+          "status": "pending"
+        }
+      ],
+      "teardown": {
+        "delete": { "id": "e2e00000-0000-4000-8000-000000000201" }
+      }
+    },
+    "donations": {
+      "key": "id",
+      "seed": [
+        {
+          "id": "e2e00000-0000-4000-8000-000000000101",
+          "donor_id": "e2e00000-0000-4000-8000-000000000001",
+          "amount": 2500,
+          "currency": "NGN",
+          "status": "success"
+        },
+        {
+          "id": "e2e00000-0000-4000-8000-000000000102",
+          "donor_id": "e2e00000-0000-4000-8000-000000000001",
+          "amount": 1500,
+          "currency": "NGN",
+          "status": "success"
+        }
+      ],
+      "teardown": {
+        "delete": { "donor_id": "e2e00000-0000-4000-8000-000000000001" }
+      }
     }
   }
 }

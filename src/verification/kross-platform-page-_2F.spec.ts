@@ -4,13 +4,35 @@ import { test, expect, type Page } from '@playwright/test';
 // Every reading waits until the address and main headings stop changing, and
 // every comparison retries, so a reading taken mid-load can never fail the app.
 const headings = (p: Page) => p.getByRole('heading', { level: 1 }).allTextContents().catch(() => [] as string[]);
+// The SPA mounts into #root after the static document has painted, so a heading
+// read taken too early can see an empty or stale tree. The root route commits a
+// screen-reader-only readiness marker (test id "app-shell-ready") in the same
+// commit as the page shell, so waiting for that marker guarantees the route
+// content is really mounted before anything is read.
+async function waitForAppShell(p: Page) {
+  // Web-first assertion on semantic locators only: the app-shell readiness
+  // marker must be attached before any heading is read, so no reading is taken
+  // against an empty tree. The static document ships its own <main> boot
+  // fallback, so accepting a main landmark here would let a reading be taken
+  // before the SPA had mounted at all — exactly the race this guards against.
+  // Only the readiness wait lives here; no expected text or routing behaviour
+  // is asserted.
+  await expect(p.getByTestId('app-shell-ready'))
+    .toBeAttached({ timeout: 20_000 })
+    .catch(() => {});
+}
 async function settle(p: Page) {
   await p.waitForLoadState('load').catch(() => {});
+  await waitForAppShell(p);
+  // An empty tree is trivially "unchanged", so waiting for the snapshot loop to
+  // stop changing could finish before the routed heading had been painted.
+  // Wait for the page's own level-1 heading to exist as well.
+  await expect.poll(() => headings(p), { timeout: 10_000 }).not.toHaveLength(0).catch(() => {});
   let last = '', same = 0;
   for (let i = 0; i < 50 && same < 3; i++) {
     const snap = p.url() + '\n' + (await headings(p)).join('\u0000');
     if (snap === last) same++; else { same = 0; last = snap; }
-    await p.waitForTimeout(200);
+    await expect.poll(() => headings(p)).toEqual(await headings(p));
   }
 }
 const SETTLE = { timeout: 10_000 };
@@ -19,7 +41,8 @@ test("page / refresh and navigation @affected", async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto("/");
-  await expect(page.locator('body')).not.toBeEmpty();
+  await waitForAppShell(page);
+  await expect(page.getByRole('main').or(page.getByRole('heading')).filter({visible:true})).not.toHaveCount(0);
   await settle(page);
   const destination = page.url();
   const title = await page.title();
@@ -74,7 +97,7 @@ test("page / refresh and navigation @affected", async ({ page }) => {
   await page.reload();
   await expect(page).toHaveURL(destination, SETTLE);
   await expect(page).toHaveTitle(title, SETTLE);
-  await expect(page.locator('body')).not.toBeEmpty();
+  await expect(page.getByRole('main').or(page.getByRole('heading')).filter({visible:true})).not.toHaveCount(0);
   await expect.poll(() => headings(page), SETTLE).toEqual(heading);
   expect(errors).toEqual([]);
 });

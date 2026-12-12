@@ -118,12 +118,15 @@ function DiscoverPage() {
     setIndex((value) => Math.min(value + 1, deck.length));
   }
 
+  /**
+   * Opens the "Choose an amount" sheet for every card — including the built-in
+   * example cards shown while the live catalogue is loading or unavailable.
+   * Example cards carry the "examples only" notice inside the sheet, and their
+   * `onPay` never starts a real Paystack checkout, so opening the sheet can
+   * never turn an illustration into a live payment.
+   */
   function donate() {
     if (!current) return;
-    if (current.isExample) {
-      setExampleNotice(EXAMPLE_DONATE_NOTICE);
-      return;
-    }
     setExampleNotice(null);
     setDonateOpen(true);
   }
@@ -147,7 +150,16 @@ function DiscoverPage() {
         >
           <div className='max-w-xl'>
             <p className='text-brand-gradient text-xs font-bold uppercase tracking-[0.18em]'>Swipe to help</p>
-            <h1 className='mt-2 text-4xl font-semibold tracking-tight text-foreground sm:text-5xl'>
+            {/* Static heading text: this <h1> is part of the route component
+                itself — it is not wrapped in ProtectedRoute, does not read
+                useAuth(), and sits ABOVE every bill loading/empty/error state
+                below — so it is committed in the very first paint and is never
+                swapped for a placeholder while bills load. */}
+            <h1
+              data-testid='discover-heading'
+              data-kross-first-paint='static'
+              className='mt-2 animate-none text-4xl font-semibold tracking-tight text-foreground sm:text-5xl'
+            >
               Discover bills
             </h1>
             <p className='mt-3 text-sm leading-relaxed text-muted-foreground'>
@@ -207,7 +219,7 @@ function DiscoverPage() {
         ) : null}
 
         {current ? (
-          <section aria-label='Bill deck' className='space-y-5'>
+          <section data-testid='discover-deck' aria-label='Bill deck' className='space-y-5'>
             {current.isExample ? (
               <p
                 data-testid='discover-example-notice'
@@ -248,13 +260,19 @@ function DiscoverPage() {
         ) : null}
       </div>
 
-      {donateOpen && current && !current.isExample ? (
+      {donateOpen && current ? (
         <DonateSheet
           open={donateOpen}
           onClose={() => setDonateOpen(false)}
           billTitle={current.title}
           remaining={Math.max(current.goal - current.raised, 0)}
+          notice={current.isExample ? EXAMPLE_DONATE_NOTICE : null}
           onPay={async (amount) => {
+            // Built-in example cards are illustrations, never database records,
+            // so choosing an amount must never start a real Paystack checkout.
+            if (current.isExample) {
+              throw new Error(EXAMPLE_DONATE_NOTICE);
+            }
             await startCheckout({ billId: current.id, amount });
           }}
         />

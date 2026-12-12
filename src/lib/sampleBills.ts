@@ -86,13 +86,48 @@ export const sampleBills: SampleBill[] = [
   },
 ];
 
-export function getSampleBill(id: string): SampleBill | undefined {
-  return sampleBills.find((b) => b.id === id);
+/**
+ * Older links and cards were published before the `sample-` id prefix was
+ * introduced, so a few slugs point at the same example bill under a different
+ * name. They are mapped onto the canonical id instead of rendering as a
+ * missing bill.
+ */
+const LEGACY_SAMPLE_IDS: Record<string, string> = {
+  'ada-school-fees': 'sample-ada-school-fees',
+  'baba-tunde-hospital': 'sample-baba-tunde-hospital',
+  'single-mum-rent': 'sample-lagos-rent',
+  'abuja-electricity': 'sample-abuja-electricity',
+  'ph-waec': 'sample-ph-waec',
+};
+
+/**
+ * Normalises any example-bill id (canonical, legacy slug or unprefixed) to the
+ * canonical `sample-…` form. Unknown ids keep their `sample-` prefix behaviour
+ * so the caller can still decide they do not exist.
+ */
+export function normalizeSampleBillId(id: string): string {
+  const raw = id.trim();
+  if (!raw) return raw;
+  const alias = LEGACY_SAMPLE_IDS[raw] ?? LEGACY_SAMPLE_IDS[raw.replace(/^sample-/, '')];
+  if (alias) return alias;
+  return raw.startsWith('sample-') ? raw : `sample-${raw}`;
 }
 
-/** True when an id belongs to the built-in example set (never a live record). */
+/** Looks an example bill up by canonical or legacy id. */
+export function getSampleBill(id: string): SampleBill | undefined {
+  const direct = sampleBills.find((b) => b.id === id);
+  if (direct) return direct;
+  const normalized = normalizeSampleBillId(id);
+  return sampleBills.find((b) => b.id === normalized);
+}
+
+/**
+ * True when an id belongs to the built-in example set (never a live record).
+ * Legacy, unprefixed example ids count too, otherwise an old link would be
+ * treated as a real database record and fail to load.
+ */
 export function isSampleBillId(id: string): boolean {
-  return id.startsWith('sample-');
+  return getSampleBill(id) !== undefined;
 }
 
 export default sampleBills;

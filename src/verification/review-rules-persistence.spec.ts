@@ -1,16 +1,9 @@
 import { test, expect } from "@playwright/test";
-async function krossRevealHeaderControls(page: any) { // kross-reveal-v3
-  const toggle = page.getByRole('button', { name: /open menu|toggle menu|navigation menu|main menu|account menu|user menu|menu/i }).filter({ visible: true }).first();
-  // The control may render after navigation; wait for it instead of skipping the menu.
-  await toggle.waitFor({ state: 'visible', timeout: 8000 }).catch(() => undefined);
-  if (!(await toggle.isVisible().catch(() => false))) return;
-  await page.waitForLoadState('networkidle').catch(() => undefined);
-  for (let i = 0; i < 4; i++) {
-    const state = await toggle.getAttribute('aria-expanded').catch(() => null);
-    if (state === 'true' || state === null && i > 0) return;
-    await toggle.click().catch(() => undefined);
-    await page.waitForTimeout(300 * (i + 1));
-  }
+async function krossRevealHeaderControls(page: any) {
+  const toggle = page.getByTestId("nav-menu-toggle");
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
 
 
@@ -52,7 +45,7 @@ test("saved bill reads back with review-rule columns (resubmission_count 0, no r
   const title = `E2E review-rules bill ${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   await page.goto("/auth");
-  await krossRevealHeaderControls(page);
+
   await page.getByLabel("Email", { exact: true }).fill(EMAIL);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -62,7 +55,7 @@ test("saved bill reads back with review-rule columns (resubmission_count 0, no r
 
   // Save through the page: two proof files so the multi-file column is proven.
   await page.goto("/bills/new");
-  await krossRevealHeaderControls(page);
+
   await page.locator("#bill-title").fill(title);
   await page.locator("#bill-story").fill("Disposable bill proving the review-rule columns round-trip.");
   await page.locator("#bill-category").selectOption("Electricity");
@@ -85,7 +78,8 @@ test("saved bill reads back with review-rule columns (resubmission_count 0, no r
   await expect(page.getByTestId("bill-pending")).toBeVisible({ timeout: 15_000 });
 
   // Read the saved row back from the backend.
-  const headers = { apikey: SUPABASE_KEY, Authorization: authHeader ?? `Bearer ${SUPABASE_KEY}` };
+  expect(authHeader).toMatch(/^Bearer\s+\S+$/i);
+  const headers = { apikey: SUPABASE_KEY, Authorization: authHeader! };
   const readUrl = `${SUPABASE_URL}/rest/v1/bills?title=eq.${encodeURIComponent(title)}&select=*`;
   const read = await page.request.get(readUrl, { headers });
   expect(read.ok()).toBeTruthy();
@@ -112,9 +106,9 @@ test("saved bill reads back with review-rule columns (resubmission_count 0, no r
 
   // Read it back through the app too: the owner dashboard shows the same bill.
   await page.goto("/dashboard");
-  await krossRevealHeaderControls(page);
+
   await page.reload();
-  await krossRevealHeaderControls(page);
+
   await expect(page.getByRole("heading", { name: "Your dashboard" })).toBeVisible({ timeout: 15_000 });
   const dashboardRow = page.getByTestId("dashboard-bill").filter({ hasText: title });
   await expect(dashboardRow).toBeVisible({ timeout: 15_000 });

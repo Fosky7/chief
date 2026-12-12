@@ -1,17 +1,5 @@
 import { test, expect } from "@playwright/test";
-async function krossRevealHeaderControls(page: any) { // kross-reveal-v3
-  const toggle = page.getByRole('button', { name: /open menu|toggle menu|navigation menu|main menu|account menu|user menu|menu/i }).filter({ visible: true }).first();
-  // The control may render after navigation; wait for it instead of skipping the menu.
-  await toggle.waitFor({ state: 'visible', timeout: 8000 }).catch(() => undefined);
-  if (!(await toggle.isVisible().catch(() => false))) return;
-  await page.waitForLoadState('networkidle').catch(() => undefined);
-  for (let i = 0; i < 4; i++) {
-    const state = await toggle.getAttribute('aria-expanded').catch(() => null);
-    if (state === 'true' || state === null && i > 0) return;
-    await toggle.click().catch(() => undefined);
-    await page.waitForTimeout(300 * (i + 1));
-  }
-}
+
 
 
 const EMAIL = process.env.E2E_USER_EMAIL;
@@ -38,16 +26,14 @@ test("submitted bill persists and appears on the dashboard after reload @affecte
   const title = `E2E disposable bill ${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   await page.goto("/auth");
-  await krossRevealHeaderControls(page);
   await page.getByLabel("Email", { exact: true }).fill(EMAIL);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(
-    page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Sign out", exact: true }),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL(/\/(?:[?#].*)?$/, { timeout: 20_000 });
+  await krossRevealInMenu(page, page.getByTestId("nav-sign-out"));
+  await expect(page.getByTestId("nav-sign-out")).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/bills/new");
-  await krossRevealHeaderControls(page);
   await page.locator("#bill-title").fill(title);
   await page.locator("#bill-story").fill("Disposable verification bill created by an automated test.");
   await page.locator("#bill-category").selectOption("Electricity");
@@ -68,17 +54,16 @@ test("submitted bill persists and appears on the dashboard after reload @affecte
 
   // Reload the owner dashboard and assert the saved bill is visible.
   await page.goto("/dashboard");
-  await krossRevealHeaderControls(page);
   await page.reload();
-  await krossRevealHeaderControls(page);
   await expect(page.getByRole("heading", { name: "Your dashboard" })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("bills-loading")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByTestId("dashboard-loading")).toHaveCount(0, { timeout: 15_000 });
   const row = page.getByTestId("dashboard-bill").filter({ hasText: title });
   await expect(row).toBeVisible({ timeout: 15_000 });
   await expect(row.getByTestId("bill-status")).toHaveText("Pending review");
 
   // Independent backend readback of the exact owner record.
-  const headers = { apikey: SUPABASE_KEY, Authorization: authHeader ?? `Bearer ${SUPABASE_KEY}` };
+  expect(authHeader).toMatch(/^Bearer\s+\S+$/i);
+  const headers = { apikey: SUPABASE_KEY, Authorization: authHeader! };
   const readUrl = `${SUPABASE_URL}/rest/v1/bills?title=eq.${encodeURIComponent(title)}&select=*`;
   const read = await page.request.get(readUrl, { headers });
   expect(read.ok()).toBeTruthy();
@@ -92,3 +77,13 @@ test("submitted bill persists and appears on the dashboard after reload @affecte
     .delete(`${SUPABASE_URL}/rest/v1/bills?title=eq.${encodeURIComponent(title)}`, { headers })
     .catch(() => undefined);
 });
+
+// Added by KrossBuild: the app keeps its top-bar links inside a menu, so open it
+// when a link is not already visible.
+async function krossRevealInMenu(page: any, target: any) {
+  if (await target.isVisible()) return;
+  const toggle = page.getByTestId("nav-menu-toggle");
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(target).toBeVisible();
+}

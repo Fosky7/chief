@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Heart, Loader2 } from "lucide-react";
 import { formatNaira, parseNairaInput, sanitizeNairaInput } from "@/lib/currency";
 
@@ -13,6 +14,11 @@ export type DonateSheetProps = {
   billTitle: string;
   /** Amount still needed for this bill, in whole naira. */
   remaining: number;
+  /**
+   * Optional note shown above the amount choices. The discover deck uses it to
+   * say that a built-in example card is an illustration, not a real bill.
+   */
+  notice?: string | null;
   /** Called with the chosen whole-naira amount when the donor confirms. */
   onPay: (amount: number) => Promise<void> | void;
 };
@@ -21,7 +27,16 @@ export type DonateSheetProps = {
  * "Choose an amount" bottom sheet: preset amounts, "Pay remaining" and a
  * custom amount field. The actual checkout is delegated to `onPay`.
  */
-export function DonateSheet({ open, onClose, billTitle, remaining, onPay }: DonateSheetProps) {
+export function DonateSheet({
+  open,
+  onClose,
+  billTitle,
+  remaining,
+  notice,
+  onPay,
+}: DonateSheetProps) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
   const headingId = useId();
   const customId = useId();
   const [choice, setChoice] = useState<Choice>(null);
@@ -48,7 +63,7 @@ export function DonateSheet({ open, onClose, billTitle, remaining, onPay }: Dona
     return () => window.removeEventListener("keydown", onKey);
   }, [open, busy, onClose]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
   const remainingSafe = Math.max(0, Math.round(remaining));
   const customAmount = parseNairaInput(custom);
@@ -82,9 +97,9 @@ export function DonateSheet({ open, onClose, billTitle, remaining, onPay }: Dona
       active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"
     }`;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50"
       onClick={() => !busy && onClose()}
     >
       <div
@@ -92,7 +107,7 @@ export function DonateSheet({ open, onClose, billTitle, remaining, onPay }: Dona
         aria-modal="true"
         aria-labelledby={headingId}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-t-2xl bg-background p-6 shadow-2xl"
+        className="max-h-dvh w-full max-w-md overflow-y-auto rounded-t-2xl bg-background p-6 shadow-2xl"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 id={headingId} className="text-lg font-bold">
@@ -103,6 +118,15 @@ export function DonateSheet({ open, onClose, billTitle, remaining, onPay }: Dona
           </button>
         </div>
         <p className="mb-4 text-sm text-muted-foreground">For: {billTitle}</p>
+
+        {notice ? (
+          <p
+            data-testid="donate-notice"
+            className="mb-4 rounded-xl border border-dashed border-border bg-muted/50 px-3 py-2 text-xs font-medium leading-relaxed text-muted-foreground"
+          >
+            {notice}
+          </p>
+        ) : null}
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {PRESET_AMOUNTS.map((a) => {
@@ -188,7 +212,8 @@ export function DonateSheet({ open, onClose, billTitle, remaining, onPay }: Dona
           Donate with Paystack
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

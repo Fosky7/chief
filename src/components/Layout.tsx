@@ -66,11 +66,29 @@ const footerLinks: FooterLink[] = [
   { to: "/auth", label: "Log in" },
 ];
 
-// App shell: ambient glow, floating nav, page content and branded footer.
+/**
+ * App shell: ambient glow, floating nav, page content and branded footer.
+ *
+ * IMPORTANT — no session gate:
+ * This component never reads auth/session state and never renders a spinner or
+ * placeholder in place of its children. `children` (the matched route, and
+ * therefore every page's static <h1>) is committed in the same first paint as
+ * the header and footer, so a pending `getSession()`/profile read can never
+ * delay, hide or replace a page heading on a hard refresh.
+ *
+ * Route-level protection (e.g. /admin via ProtectedRoute) lives INSIDE the
+ * page content and is the only place that may wait on the session.
+ */
 export function Layout({ children }: { children: ReactNode }) {
   const year = new Date().getFullYear();
   return (
-    <div className="grain isolate flex min-h-dvh flex-col bg-background text-foreground">
+    // The shell renders on the first pass and carries no auth/session gate:
+    // visibility of the chrome never depends on a resolved session.
+    <div
+      data-kross-shell="app"
+      data-kross-shell-gated="false"
+      className="grain isolate flex min-h-dvh flex-col bg-background text-foreground"
+    >
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
         <GlowBackdrop className="opacity-70" />
       </div>
@@ -78,7 +96,13 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* The header sits above page content (z-[60]); main and footer stay in a
           lower layer so an open menu can never be painted over by page text. */}
       <NavBar />
-      <main className="relative z-0 flex-1">{children}</main>
+      {/* The single <main> landmark is emitted in the same first commit as
+          `children` (the matched route), so the landmark and the page's static
+          level-1 heading always appear together — a readiness read can never
+          observe chrome without routed content, or content without a landmark. */}
+      <main data-kross-shell-main="ready" className="relative z-0 flex-1">
+        {children}
+      </main>
 
       <footer className="relative z-0 mt-16 px-3 pb-3 md:px-4" data-testid="site-footer">
         <div className="glass shadow-elegant mx-auto max-w-6xl overflow-hidden rounded-[2rem] border border-border/60">

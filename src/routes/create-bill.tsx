@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BillSubmissionForm } from "@/components/BillSubmissionForm";
+import { OwnerBillsList } from "@/components/OwnerBillsList";
 import { GlowBackdrop } from "@/components/ui/brand";
 import { PROOF_ALLOWANCE_HINT } from "@/types";
 
@@ -19,6 +20,11 @@ function CreateBillPage() {
       <p className="mt-6 rounded-2xl border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
         {PROOF_ALLOWANCE_HINT} Our review team checks every file before your bill goes live.
       </p>
+      {/* The signed-in owner's own bill records, read from `bills` on this
+          page's own URL and scoped to their account. */}
+      <div className="mt-6">
+        <OwnerBillsList />
+      </div>
     </main>
   );
 }

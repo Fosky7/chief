@@ -1,7 +1,8 @@
-import { Component, type ReactNode } from "react";
+import { Component, useLayoutEffect, type ReactNode } from "react";
 import { RouteHead as KrossRouteHead } from "@/components/RouteHead";
 import { Outlet, createRootRoute, redirect } from "@tanstack/react-router";
 import { Layout } from "@/components/Layout";
+import { AuthProvider } from "@/hooks/useAuth";
 import { NotFoundView } from "@/routes/not-found";
 import "../contrast-fix.css";
 
@@ -29,6 +30,48 @@ class HeadBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 }
 
 /**
+ * Deterministic app-shell mount readiness marker.
+ *
+ * The SPA mounts into #root after the browser has painted the static document,
+ * so anything that inspects the page too early can read an empty tree. This
+ * marker is committed together with the root route (before any pending data or
+ * auth resolution can delay a heading) and exposes ONE unambiguous signal in
+ * two forms:
+ *  - `[data-kross-app-shell="ready"]` — a screen-reader-only node, present as
+ *    soon as the app shell has been committed to the DOM;
+ *  - `html[data-kross-app-mounted="true"]` — the static "false" written in
+ *    index.html flipped once the same commit has painted.
+ * Both describe readiness only; they change no routing, heading text or design.
+ */
+function AppShellMountMarker() {
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    // Readiness is monotonic: once the shell (and the routed content rendered
+    // inside its <Outlet />) has been committed, the marker stays "true" for
+    // the life of the page. StrictMode's mount → cleanup → mount cycle and any
+    // later re-render must never flip it back to "false", otherwise a readiness
+    // read taken during that window would report an app that has already
+    // painted its heading as still booting.
+    document.documentElement.setAttribute("data-kross-app-mounted", "true");
+    // index.html ships the static fallback markup inside #root marked as
+    // "booting". This effect runs in the SAME commit that renders the real
+    // header, the <main> landmark and the current route's content, so flipping
+    // the marker here is an honest statement that the routed shell has been
+    // committed to the DOM — never earlier, never from a timer.
+    document.getElementById("root")?.setAttribute("data-kross-app-shell", "ready");
+  }, []);
+
+  return (
+    <div
+      data-kross-app-shell="ready"
+      data-testid="app-shell-ready"
+      aria-hidden="true"
+      className="sr-only"
+    />
+  );
+}
+
+/**
  * Shell boundary: catches a render failure coming from the shared chrome
  * (header / nav / footer) which sits outside the router's per-route catch
  * boundary. Without it one bad render in the chrome unmounts the whole tree and
@@ -52,6 +95,7 @@ class ShellBoundary extends Component<{ children: ReactNode }, { failed: boolean
 
     return (
       <div className="flex min-h-dvh flex-col bg-background text-foreground">
+        <AppShellMountMarker />
         <header className="sticky top-0 z-[60] px-3 pt-3 md:px-4">
           <nav
             aria-label="Main"
@@ -124,12 +168,10 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 // NOTE: The real document head tags (title, favicon, meta) live statically in
 // index.html. The head() below mirrors them so the two never disagree.
 export const Route = createRootRoute({
-  // /create-bill is a friendly alias for the bill submission form.
   beforeLoad: ({ location }) => {
     const path = location.pathname.replace(/\/+$/, "");
-    if (path === "/create-bill") {
-      throw redirect({ to: "/bills/new", replace: true });
-    }
+    // /create-bill is a real page with its own URL (src/routes/create-bill.tsx)
+    // and its own owner-scoped read, so it is no longer rewritten to /bills/new.
     // Legacy sign-in aliases always land on the canonical /auth page.
     if (path === "/signin" || path === "/sign-in") {
       throw redirect({ to: "/auth", replace: true });
@@ -149,8 +191,14 @@ export const Route = createRootRoute({
       { property: "og:title", content: "Chief" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "theme-color", content: "#6d28d9" },
     ],
-    links: [{ rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
+    // One canonical brand mark everywhere: the same /favicon.svg is the tab
+    // icon and the touch icon, so no surface can drift to another logo.
+    links: [
+      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+      { rel: "apple-touch-icon", type: "image/svg+xml", href: "/favicon.svg" },
+    ],
   }),
   component: RootComponent,
   notFoundComponent: NotFound,
@@ -170,6 +218,7 @@ export const Route = createRootRoute({
 function RootComponent() {
   return (
     <ShellBoundary>
+      <AppShellMountMarker />
       <HeadBoundary>
         <KrossRouteHead
           fallbackTitle="Chief"
@@ -177,9 +226,16 @@ function RootComponent() {
           notFoundDescription="The Chief page you requested does not exist or has moved."
         />
       </HeadBoundary>
+      {/* The shared shell (header, nav, main, footer) is rendered
+          unconditionally and never waits on auth. Session/role resolution is
+          started by AuthProvider *inside* the shell and bounded by a finite
+          timeout in `useAuth`, so it can only ever affect page content — never
+          the chrome or a page's static <h1>. */}
       <Layout>
         <PageBoundary>
-          <Outlet />
+          <AuthProvider>
+            <Outlet />
+          </AuthProvider>
         </PageBoundary>
       </Layout>
     </ShellBoundary>
@@ -200,6 +256,7 @@ function RootErrorComponent({ error }: { error?: unknown }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <AppShellMountMarker />
       <header className="sticky top-0 z-[60] px-3 pt-3 md:px-4">
         <nav
           aria-label="Main"

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BillSubmissionForm } from "@/components/BillSubmissionForm";
+import { OwnerBillsList } from "@/components/OwnerBillsList";
 import { GlowBackdrop } from "@/components/ui/brand";
 
 const BILLS_NEW_TITLE = "Post a new bill for review — Chief";
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/bills/new")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: NewBillPage,
+  component: NewBillPageContent,
 });
 
 const reviewSteps = [
@@ -46,7 +47,14 @@ const tips = [
   "Make sure every file is sharp and readable.",
 ];
 
-function NewBillPage() {
+/**
+ * The shared bill submission page body.
+ *
+ * Both /bills/new and the legacy /create-bill URL render this exact component,
+ * so the form, the owner's own bills list and the review guidance behave the
+ * same way on either address while each URL stays a real route of its own.
+ */
+export function NewBillPageContent() {
   return (
     <main className="relative isolate min-h-[70vh] text-foreground">
       <GlowBackdrop className="opacity-40" />
@@ -61,6 +69,12 @@ function NewBillPage() {
           </section>
 
           <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
+            {/* The signed-in owner's own bill records, read from `bills` on this
+                page's own URL and scoped to their account. */}
+            <div className="animate-fade-up">
+              <OwnerBillsList />
+            </div>
+
             <section
               aria-labelledby="review-steps-heading"
               className="animate-fade-up rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-elegant"

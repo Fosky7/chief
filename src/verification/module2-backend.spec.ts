@@ -1,16 +1,9 @@
 import { expect, test } from "@playwright/test";
-async function krossRevealHeaderControls(page: any) { // kross-reveal-v3
-  const toggle = page.getByRole('button', { name: /open menu|toggle menu|navigation menu|main menu|account menu|user menu|menu/i }).filter({ visible: true }).first();
-  // The control may render after navigation; wait for it instead of skipping the menu.
-  await toggle.waitFor({ state: 'visible', timeout: 8000 }).catch(() => undefined);
-  if (!(await toggle.isVisible().catch(() => false))) return;
-  await page.waitForLoadState('networkidle').catch(() => undefined);
-  for (let i = 0; i < 4; i++) {
-    const state = await toggle.getAttribute('aria-expanded').catch(() => null);
-    if (state === 'true' || state === null && i > 0) return;
-    await toggle.click().catch(() => undefined);
-    await page.waitForTimeout(300 * (i + 1));
-  }
+async function krossRevealHeaderControls(page: any) {
+  const toggle = page.getByTestId("nav-menu-toggle");
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
 
 
@@ -20,7 +13,7 @@ test.describe("@affected Module 2 — backend wiring", () => {
     page.on("pageerror", (e) => errors.push(e.message));
 
     await page.goto("/auth");
-    await krossRevealHeaderControls(page);
+
     await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
@@ -35,7 +28,7 @@ test.describe("@affected Module 2 — backend wiring", () => {
 
   test("invalid sign in shows Invalid login credentials", async ({ page }) => {
     await page.goto("/auth");
-    await krossRevealHeaderControls(page);
+
     await page.getByLabel("Email", { exact: true }).fill(`nobody-${Date.now()}@example.com`);
     await page.getByLabel("Password", { exact: true }).fill("not-the-right-password-1");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -54,7 +47,7 @@ test.describe("@affected Module 2 — backend wiring", () => {
     }
     const [local, domain] = base.split("@");
     await page.goto("/auth");
-    await krossRevealHeaderControls(page);
+
     await page.getByRole("button", { name: "Create an account" }).click();
     await page.getByLabel("Email", { exact: true }).fill(`${local}+m2${Date.now()}@${domain}`);
     await page.getByLabel("Password", { exact: true }).fill("Chief-M2-pass-2048!");
@@ -75,24 +68,23 @@ test.describe("@affected Module 2 — backend wiring", () => {
       return;
     }
     await page.goto("/auth");
-    await krossRevealHeaderControls(page);
+
     await page.getByLabel("Email", { exact: true }).fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(/\/(?:[?#].*)?$/, { timeout: 15_000 });
     const nav = page.getByRole("navigation", { name: "Main" });
-    await krossRevealInMenu(page, nav.getByRole("button", { name: "Sign out", exact: true }));
-    await expect(nav.getByRole("button", { name: "Sign out", exact: true })).toBeVisible({ timeout: 15_000 });
+    await krossRevealInMenu(page, page.getByTestId("nav-sign-out"));
+    await expect(page.getByTestId("nav-sign-out")).toBeVisible({ timeout: 15_000 });
   });
 });
 
 // Added by KrossBuild: the app keeps its top-bar links inside a menu, so open it
 // when a link is not already visible.
 async function krossRevealInMenu(page: any, target: any) {
-  if (await target.isVisible().catch(() => false)) return;
-  const toggle = page.locator('header button[aria-expanded="false"], [role="banner"] button[aria-expanded="false"]').first();
-  if (await toggle.count().catch(() => 0)) {
-    await toggle.click().catch(() => {});
-    await target.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
-  }
+  if (await target.isVisible()) return;
+  const toggle = page.getByTestId("nav-menu-toggle");
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(target).toBeVisible();
 }

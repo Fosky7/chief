@@ -203,6 +203,9 @@ export async function submitBill(input: NewBillInput): Promise<SavedBill> {
     biller: billerName,
     amount,
     goal: amount,
+    // The bills table stores the requested amount in `goal_amount`; without it
+    // the insert left the column NULL and a backend readback reported 0.
+    goal_amount: amount,
     due_date: input.dueDate,
     proof_url: proofUrl,
     proof_files: uploaded,

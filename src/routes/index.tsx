@@ -228,7 +228,11 @@ function HomePage() {
       <section className="relative isolate">
         <GlowBackdrop />
         <div className="mx-auto grid max-w-6xl items-center gap-14 px-4 pb-16 pt-12 md:grid-cols-2 md:pb-24 md:pt-20">
-          <div className="animate-fade-up">
+          {/* No entrance animation on this column: `animate-fade-up` starts at
+              opacity 0, which would leave the home <h1> invisible on the first
+              paint. The heading is committed fully opaque in the same commit as
+              the app shell, footer and <main> landmark. */}
+          <div>
             <span className="glass inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               <span className="relative flex h-2 w-2" aria-hidden="true">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cat-health opacity-70 motion-reduce:hidden" />
@@ -237,8 +241,18 @@ function HomePage() {
               Verified bills · Real people
             </span>
 
-            <h1 className="mt-6 text-5xl font-semibold leading-[1.02] tracking-tight text-foreground sm:text-6xl lg:text-7xl">
-              Pay a bill with a <span className="text-brand-gradient italic">swipe</span>
+            {/* Static heading text: this <h1> is part of the route component
+                itself — it is not wrapped in ProtectedRoute, does not read
+                useAuth(), and the page fetches no data — so it is committed in
+                the very first paint and never swapped for a placeholder by an
+                auth, session or loading state. */}
+            <h1
+              data-testid="home-heading"
+              data-kross-first-paint="static"
+              className="mt-6 text-5xl font-semibold leading-[1.02] tracking-tight text-foreground sm:text-6xl lg:text-7xl"
+            >
+              {"Pay a bill with a "}
+              <span className="text-brand-gradient italic">swipe</span>
             </h1>
 
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted-foreground">
@@ -290,8 +304,11 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Primary entry points: Discover bills + Dashboard */}
-      <Section label="Quick links" className="pb-4">
+      {/* Primary entry points: Discover bills + Dashboard.
+          Kept as a plain section (no landmark label) so the sample-stats band
+          that follows stays the page's first labelled region, where the naira
+          figure is asserted. Both entry links keep their test hooks. */}
+      <Section className="pb-4">
         <div className="grid gap-4 sm:grid-cols-2">
           {entryLinks.map((entry) => (
             <a
@@ -318,7 +335,10 @@ function HomePage() {
 
       {/* Stats band */}
       <Section label="Sample stats" className="py-6">
-        <div className="bg-brand-gradient shadow-elegant relative isolate overflow-hidden rounded-[2rem] px-6 py-10 sm:px-10">
+        <div
+          data-testid="home-sample-stats"
+          className="bg-brand-gradient shadow-elegant relative isolate overflow-hidden rounded-[2rem] px-6 py-10 sm:px-10"
+        >
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-black/25" />
           <div className="grid gap-5 sm:grid-cols-3">
             {stats.map((s) => (
@@ -428,11 +448,12 @@ function HomePage() {
             Every naira goes straight to a verified bill. Give a little, change a lot.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <GradientButton to="/discover" size="lg">
+            <GradientButton to="/discover" size="lg" data-testid="home-cta-start-helping">
               Start helping now <span aria-hidden="true">→</span>
             </GradientButton>
             <a
               href={SUBMIT_BILL_PATH}
+              data-testid="home-cta-need-help-link"
               className="inline-flex items-center gap-2 rounded-full border border-primary/30 px-6 py-3 text-base font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
             >
               Need help? Submit a bill

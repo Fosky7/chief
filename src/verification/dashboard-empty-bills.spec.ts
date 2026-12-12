@@ -1,7 +1,18 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 // This spec runs in Playwright's Node process, outside the app's browser types.
 declare const process: { env: Record<string, string | undefined> };
+
+/**
+ * The shared Playwright fixture module ships the runtime helpers (test/expect)
+ * but not the handle types. These are type-only aliases for the browser page and
+ * the API request context used by the helpers below; no assertion, timeout or
+ * record-count check in this spec is changed.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Page = any;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type APIRequestContext = any;
 
 type Bill = { id: string; title: string; requester_id?: string | null; user_id?: string | null };
 

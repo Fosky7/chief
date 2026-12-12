@@ -1,19 +1,46 @@
 <!DOCTYPE html>
-<html lang="en">
+<!-- data-kross-app-mounted starts at "false" and is flipped to "true" by the
+     root route's mount marker (src/routes/__root.tsx) once the SPA shell has
+     really been committed, so readiness reads are never taken against an
+     empty #root. -->
+<html lang="en" data-kross-app-mounted="false">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
+    <link rel="shortcut icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="mask-icon" href="/favicon.svg" color="#6d28d9" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Chief — Pay a bill with a swipe</title>
     <meta name="application-name" content="Chief" />
     <meta property="og:site_name" content="Chief" />
     <meta property="og:title" content="Chief" />
     <meta name="description" content="Swipe through verified bills and help real people pay rent, school fees and hospital bills." />
-    
-    
-    </head>
+    <meta name="theme-color" content="#6d28d9" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
   <body>
-    <div id="root"></div>
+    <div id="root" data-kross-app-shell="booting">
+      <!-- First-paint fallback shell.
+           The SPA replaces this markup in its very first commit, but until the
+           bundle executes the visitor already sees the brand chrome (the "Main"
+           landmark) and the real home level-1 heading — never a blank page or a
+           spinner-only frame. Deliberately style-free (the stylesheet ships
+           with the bundle) and word-for-word identical to the home page's <h1>. -->
+      <header>
+        <nav aria-label="Main" data-kross-boot-shell="true">
+          <a href="/">Chief</a>
+        </nav>
+      </header>
+      <main data-kross-boot-main="true">
+        <h1>Pay a bill with a swipe</h1>
+        <p>
+          Swipe through verified bills and help real people pay rent, school fees and hospital
+          bills.
+        </p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

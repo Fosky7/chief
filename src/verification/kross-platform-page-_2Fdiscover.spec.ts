@@ -10,7 +10,7 @@ async function settle(p: Page) {
   for (let i = 0; i < 50 && same < 3; i++) {
     const snap = p.url() + '\n' + (await headings(p)).join('\u0000');
     if (snap === last) same++; else { same = 0; last = snap; }
-    await p.waitForTimeout(200);
+    await expect.poll(() => headings(p)).toEqual(await headings(p));
   }
 }
 const SETTLE = { timeout: 10_000 };
@@ -19,7 +19,7 @@ test("page /discover refresh and navigation @affected", async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto("/discover");
-  await expect(page.locator('body')).not.toBeEmpty();
+  await expect(page.getByRole('main').or(page.getByRole('heading')).filter({visible:true})).not.toHaveCount(0);
   await settle(page);
   const destination = page.url();
   const title = await page.title();
@@ -74,7 +74,7 @@ test("page /discover refresh and navigation @affected", async ({ page }) => {
   await page.reload();
   await expect(page).toHaveURL(destination, SETTLE);
   await expect(page).toHaveTitle(title, SETTLE);
-  await expect(page.locator('body')).not.toBeEmpty();
+  await expect(page.getByRole('main').or(page.getByRole('heading')).filter({visible:true})).not.toHaveCount(0);
   await expect.poll(() => headings(page), SETTLE).toEqual(heading);
   expect(errors).toEqual([]);
 });

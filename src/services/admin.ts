@@ -158,13 +158,74 @@ function mapRow(row: Record<string, any>): ReviewBill {
   };
 }
 
+/**
+ * Every status the admin queue keeps in view. Approved and paid bills stay
+ * readable after the action, so a full page reload can prove the change was
+ * persisted to the bill's own record rather than only shown on screen.
+ */
+export const QUEUE_STATUSES: ReviewStatus[] = ["pending", "approved", "funded", "rejected", "paid"];
+
+/**
+ * Statuses that still need an admin decision — the "waiting" group.
+ *
+ * `pending`, `submitted` and `review` are the same waiting stage under the
+ * different spellings used by the submission and review paths, and `funded`
+ * still needs the payout decision. Each bill matches at most one bucket, so it
+ * is never counted twice.
+ */
+export const WAITING_STATUSES: readonly string[] = [
+  "pending",
+  "submitted",
+  "review",
+  "in_review",
+  "funded",
+];
+
+/** One bill-shaped row the counts and the group filter can read (kept loose). */
+type CountableBill = { status?: string | null };
+
+/** Tallies rendered beside the three queue headings. */
+export type QueueCounts = { waiting: number; approved: number; paid: number };
+
+/**
+ * True only for statuses that are still waiting for an admin decision.
+ * Accepts the raw stored value so an older spelling (`submitted`, `review`,
+ * `in_review`) is grouped with the waiting bills instead of disappearing.
+ */
+export function isWaitingStatus(status: ReviewStatus | string | null | undefined): boolean {
+  const value = String(status ?? "").trim().toLowerCase();
+  if (!value) return false;
+  return WAITING_STATUSES.includes(value);
+}
+
+/** Normalised, lower-cased status of a row. */
+function statusKey(bill: CountableBill | null | undefined): string {
+  return String(bill?.status ?? "").trim().toLowerCase();
+}
+
+/**
+ * Tallies shown beside the queue headings, derived from the rows on screen.
+ * The buckets are mutually exclusive: waiting (pending/submitted/review/funded),
+ * approved and paid.
+ */
+export function queueCounts(
+  bills: readonly CountableBill[] | null | undefined,
+): QueueCounts {
+  const rows = (bills ?? []).filter(Boolean);
+  return {
+    waiting: rows.filter((bill) => isWaitingStatus(statusKey(bill))).length,
+    approved: rows.filter((bill) => statusKey(bill) === "approved").length,
+    paid: rows.filter((bill) => statusKey(bill) === "paid").length,
+  };
+}
+
 export async function fetchReviewQueue(reviewer: Reviewer): Promise<ReviewBill[]> {
   if (!reviewer.isAdmin) return sampleQueue();
   try {
     const { data, error } = await (supabase as any)
       .from("bills")
       .select("*")
-      .in("status", ["pending", "funded", "rejected"])
+      .in("status", QUEUE_STATUSES)
       .order("created_at", { ascending: true });
     if (error || !Array.isArray(data) || data.length === 0) return sampleQueue();
     return data.map(mapRow);
@@ -173,10 +234,25 @@ export async function fetchReviewQueue(reviewer: Reviewer): Promise<ReviewBill[]
   }
 }
 
+/**
+ * Writes a new status to the bill's own row and returns the updated bill.
+ *
+ * The update asks the backend for the changed row back: when no row comes back
+ * the bill has gone or the signed-in reviewer is not allowed to change it, so
+ * the caller is told the save failed instead of being shown a status that never
+ * reached the record. Sample rows are display-only and are never written.
+ */
 async function setStatus(bill: ReviewBill, status: ReviewStatus): Promise<ReviewBill> {
   if (bill.isSample) return { ...bill, status };
-  const { error } = await (supabase as any).from("bills").update({ status }).eq("id", bill.id);
+  const { data, error } = await (supabase as any)
+    .from("bills")
+    .update({ status })
+    .eq("id", bill.id)
+    .select("id, status");
   if (error) throw new Error(error.message || "Could not update bill");
+  if (Array.isArray(data) && data.length === 0) {
+    throw new Error("Could not update bill: it is no longer available.");
+  }
   return { ...bill, status };
 }
 

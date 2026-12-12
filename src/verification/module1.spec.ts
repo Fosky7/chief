@@ -1,43 +1,37 @@
 import { test, expect } from "@playwright/test";
-async function krossRevealHeaderControls(page: any) { // kross-reveal-v3
-  const toggle = page.getByRole('button', { name: /open menu|toggle menu|navigation menu|main menu|account menu|user menu|menu/i }).filter({ visible: true }).first();
-  // The control may render after navigation; wait for it instead of skipping the menu.
-  await toggle.waitFor({ state: 'visible', timeout: 8000 }).catch(() => undefined);
-  if (!(await toggle.isVisible().catch(() => false))) return;
-  await page.waitForLoadState('networkidle').catch(() => undefined);
-  for (let i = 0; i < 4; i++) {
-    const state = await toggle.getAttribute('aria-expanded').catch(() => null);
-    if (state === 'true' || state === null && i > 0) return;
-    await toggle.click().catch(() => undefined);
-    await page.waitForTimeout(300 * (i + 1));
-  }
+async function krossRevealHeaderControls(page: any) {
+  const toggle = page.getByTestId("nav-menu-toggle");
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
 
 
 test.describe("Module 1 — welcome page & navigation @affected", () => {
   test("hero heading shows the tagline @affected", async ({ page }) => {
     await page.goto("/");
-    await krossRevealHeaderControls(page);
+
     await expect(page.getByRole("heading", { level: 1, name: "Pay a bill with a swipe" })).toBeVisible();
   });
 
   test("Start swiping opens Discover bills @affected", async ({ page }) => {
     await page.goto("/");
-    await krossRevealHeaderControls(page);
+
     await page.getByRole("link", { name: "Start swiping" }).click();
     await expect(page.getByRole("heading", { name: "Discover bills" })).toBeVisible();
   });
 
-  test("Post a bill opens Sign in @affected", async ({ page }) => {
+  test("Submit a bill opens the bill form @affected", async ({ page }) => {
     await page.goto("/");
-    await krossRevealHeaderControls(page);
-    await page.getByRole("link", { name: "Post a bill" }).click();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+
+    await page.getByTestId("home-submit-bill-link").click();
+    await expect(page).toHaveURL(/\/bills\/new(?:[?#].*)?$/);
+    await expect(page.getByRole("heading", { name: "Submit a bill", exact: true })).toBeVisible();
   });
 
   test("nav bar shows Discover, Dashboard and Sign in @affected", async ({ page }) => {
     await page.goto("/");
-    await krossRevealHeaderControls(page);
+
     const nav = page.getByRole("navigation", { name: "Main" });
     await krossRevealInMenu(page, nav.getByRole("link", { name: "Discover" }));
     await expect(nav.getByRole("link", { name: "Discover" })).toBeVisible();
@@ -49,8 +43,8 @@ test.describe("Module 1 — welcome page & navigation @affected", () => {
 
   test("stats show ₦1,000,000 @affected", async ({ page }) => {
     await page.goto("/");
-    await krossRevealHeaderControls(page);
-    const stats = page.getByRole("region").first();
+
+    const stats = page.getByRole("region", { name: "Sample stats", exact: true });
     await expect(stats.getByText("₦1,000,000", { exact: true })).toBeVisible();
   });
 });
@@ -58,10 +52,9 @@ test.describe("Module 1 — welcome page & navigation @affected", () => {
 // Added by KrossBuild: the app keeps its top-bar links inside a menu, so open it
 // when a link is not already visible.
 async function krossRevealInMenu(page: any, target: any) {
-  if (await target.isVisible().catch(() => false)) return;
-  const toggle = page.locator('header button[aria-expanded="false"], [role="banner"] button[aria-expanded="false"]').first();
-  if (await toggle.count().catch(() => 0)) {
-    await toggle.click().catch(() => {});
-    await target.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
-  }
+  if (await target.isVisible()) return;
+  const toggle = page.getByTestId("nav-menu-toggle");
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  await expect(target).toBeVisible();
 }

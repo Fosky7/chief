@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { formatNaira } from "@/lib/currency";
+import { sampleBills, EXAMPLE_BILLS_NOTICE } from "@/lib/sampleBills";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -123,10 +125,48 @@ function statusLabel(status: string | null): string {
  * that tiny shape. This keeps the page compiling against any generated database
  * types while still going through the project's single Supabase client.
  */
-type BillsResult = PromiseLike<{ data: unknown; error: { message?: string } | null }>;
-type BillsClient = { from: (table: string) => { select: (columns?: string) => BillsResult } };
+type BillsResult = { data: unknown; error: { message?: string } | null };
+type BillsQuery = PromiseLike<BillsResult> & {
+  eq: (column: string, value: string) => BillsQuery;
+};
+type BillsClient = { from: (table: string) => { select: (columns?: string) => BillsQuery } };
 
 const billsClient = () => supabase as unknown as BillsClient;
+
+/**
+ * Owner columns the bills table may use. `requester_id` is the column the app's
+ * own insert policy writes the signed-in account into, so it is tried first;
+ * `user_id` is only a fallback for older schemas.
+ */
+const OWNER_COLUMNS = ["requester_id", "user_id"] as const;
+
+/**
+ * Reads only the signed-in owner's bills.
+ *
+ * The owner filter is part of the request itself
+ * (`/rest/v1/bills?select=*&requester_id=eq.<user id>`), so the response can
+ * only contain the visitor's own rows; row level security enforces the same
+ * rule again on the backend. The declared owner column is tried first and the
+ * older one only if the schema rejects it — the dashboard never issues an
+ * unscoped bills read, so it can never render someone else's bill (a failed
+ * read surfaces as an error state instead).
+ */
+async function readOwnBills(userId: string): Promise<unknown[]> {
+  const client = billsClient();
+
+  for (const column of OWNER_COLUMNS) {
+    const { data, error } = await client.from("bills").select("*").eq(column, userId);
+    if (error) continue;
+    const rows = Array.isArray(data) ? (data as unknown[]) : [];
+    // Belt and braces: never hand back a row that names a different owner.
+    return rows.filter((row) => {
+      const owner = ownerIdOf(row);
+      return owner === null || owner === userId;
+    });
+  }
+
+  throw new Error("We could not load your bills right now.");
+}
 
 /**
  * Synchronous signed-out check. Supabase persists the session in localStorage
@@ -184,16 +224,9 @@ async function loadViewerBills(): Promise<{ viewer: Viewer | null; bills: Bill[]
   }
   if (!user) return { viewer: null, bills: [] };
 
-  const { data, error } = await billsClient().from("bills").select("*");
-  if (error) throw new Error(error.message ?? "We could not load your bills right now.");
-
-  const rows = Array.isArray(data) ? (data as unknown[]) : [];
-
-  // Row level security already limits what this account may read. When the
-  // schema records an author we additionally scope to it, so the dashboard never
-  // mixes in somebody else's bills.
-  const hasOwnerColumn = rows.some((row) => ownerIdOf(row) !== null);
-  const ownRows = hasOwnerColumn ? rows.filter((row) => ownerIdOf(row) === user.id) : rows;
+  // Owner-scoped in the request itself, so the dashboard never mixes in
+  // somebody else's bills even before the browser renders them.
+  const ownRows = await readOwnBills(user.id);
 
   return {
     viewer: { id: user.id, email: user.email ?? null },
@@ -269,6 +302,7 @@ function DashboardPage() {
           </p>
           <h1
             id="dashboard-title"
+            data-testid="dashboard-heading"
             className="mt-2 text-balance text-3xl font-semibold tracking-tight sm:text-4xl"
           >
             Your dashboard
@@ -407,29 +441,191 @@ function DashboardEmpty() {
   );
 }
 
+/**
+ * Sample donations shown in the signed-out preview. They are illustration only
+ * and are never written to the database or mixed with real donation rows.
+ */
+const PREVIEW_DONATIONS: { id: string; billTitle: string; amount: number; date: string }[] = [
+  {
+    id: "preview-donation-1",
+    billTitle: "Baba Tunde's hospital bill",
+    amount: 5000,
+    date: "2025-05-04T10:20:00Z",
+  },
+  {
+    id: "preview-donation-2",
+    billTitle: "WAEC registration for twins",
+    amount: 2500,
+    date: "2025-04-27T16:05:00Z",
+  },
+  {
+    id: "preview-donation-3",
+    billTitle: "Ada's final-year school fees",
+    amount: 10000,
+    date: "2025-04-15T09:40:00Z",
+  },
+];
+
+/** Statuses shown on the preview bills so both states are visible at a glance. */
+const PREVIEW_BILL_STATUSES = ["Pending review", "Approved", "Pending review"] as const;
+
+/** The first three example bills, labelled with a sample status. */
+function previewBills() {
+  return sampleBills.slice(0, 3).map((bill, index) => ({
+    ...bill,
+    status: PREVIEW_BILL_STATUSES[index] ?? "Pending review",
+  }));
+}
+
+/**
+ * The signed-out dashboard. It always renders — never a spinner or an error
+ * panel — and previews the dashboard with sample bills, sample donations and
+ * naira totals so a visitor can see what signing in unlocks. Every number and
+ * card here is illustrative only; nothing is read from or written to the
+ * database.
+ */
 function SignedOutNotice() {
+  const preview = previewBills();
+  const totalRaised = preview.reduce((sum, bill) => sum + bill.raised, 0);
+  const totalGiven = PREVIEW_DONATIONS.reduce((sum, donation) => sum + donation.amount, 0);
+
   return (
-    <section
-      data-testid="dashboard-signed-out"
-      className="flex flex-col items-center rounded-2xl border border-border bg-card px-6 py-14 text-center"
-    >
-      <h2 className="text-xl font-semibold">Sign in to see your bills</h2>
-      <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-        Your dashboard is private. Sign in to track the bills you have posted.
+    <div data-testid="dashboard-signed-out" className="space-y-6">
+      <section className="flex flex-col items-center rounded-2xl border border-border bg-card px-6 py-10 text-center">
+        <h2 className="text-xl font-semibold">Sign in to see your bills</h2>
+        <p className="mt-2 max-w-sm text-sm text-muted-foreground">
+          Your dashboard is private. Sign in to track the bills you have posted. The preview below
+          shows what your dashboard looks like.
+        </p>
+        <div className="mt-6 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+          <a
+            href="/auth"
+            className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            Sign in to continue
+          </a>
+          <a
+            href="/discover"
+            className="inline-flex items-center justify-center rounded-full border border-border bg-background px-5 py-2.5 text-sm font-semibold text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            Explore bills
+          </a>
+        </div>
+      </section>
+
+      <p className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
+        {EXAMPLE_BILLS_NOTICE}
       </p>
-      <a
-        href="/auth"
-        className="mt-6 inline-flex items-center justify-center rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-      >
-        Sign in to continue
-      </a>
-      <a
-        href="/discover"
-        className="mt-3 inline-flex items-center justify-center rounded-full border border-border bg-background px-5 py-2.5 text-sm font-semibold text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-      >
-        Explore bills
-      </a>
-    </section>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <section
+          aria-labelledby="preview-total-raised"
+          className="rounded-2xl border border-border bg-card p-5"
+        >
+          <p
+            id="preview-total-raised"
+            className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground"
+          >
+            Total raised
+          </p>
+          <p data-testid="total-raised" className="mt-2 text-2xl font-semibold">
+            {formatNaira(totalRaised)}
+          </p>
+        </section>
+        <section
+          aria-labelledby="preview-total-given"
+          className="rounded-2xl border border-border bg-card p-5"
+        >
+          <p
+            id="preview-total-given"
+            className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground"
+          >
+            Total given
+          </p>
+          <p data-testid="total-given" className="mt-2 text-2xl font-semibold">
+            {formatNaira(totalGiven)}
+          </p>
+        </section>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section
+          aria-labelledby="preview-bills-title"
+          data-testid="preview-bills"
+          className="rounded-2xl border border-border bg-card p-5"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="preview-bills-title" className="text-lg font-semibold">
+              My bills
+            </h2>
+            <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+              {preview.length} posted
+            </span>
+          </div>
+          <ul className="mt-4 space-y-3">
+            {preview.map((bill) => (
+              <li
+                key={bill.id}
+                className="rounded-xl border border-border bg-background p-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <a
+                    href={`/bills/${bill.id}`}
+                    data-testid="my-bill-link"
+                    className="text-sm font-semibold leading-snug underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    {bill.title}
+                  </a>
+                  <span
+                    data-testid="bill-status"
+                    className="shrink-0 rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground"
+                  >
+                    {bill.status}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {bill.category} · {bill.city} · {formatNaira(bill.raised)} raised of{" "}
+                  {formatNaira(bill.goal)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section
+          aria-labelledby="preview-donations-title"
+          data-testid="preview-donations"
+          className="rounded-2xl border border-border bg-card p-5"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="preview-donations-title" className="text-lg font-semibold">
+              My donations
+            </h2>
+            <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+              {PREVIEW_DONATIONS.length} given
+            </span>
+          </div>
+          <ul className="mt-4 space-y-3">
+            {PREVIEW_DONATIONS.map((donation) => (
+              <li
+                key={donation.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-4"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{donation.billTitle}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {formatDate(donation.date) ?? "Recently"}
+                  </p>
+                </div>
+                <span data-testid="donation-amount" className="shrink-0 text-sm font-semibold">
+                  {formatNaira(donation.amount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-/** Naira formatting helpers shared by donation and bill UIs. */
+/** Naira formatting helpers shared by donation and bill UIs (home, discover, dashboard). */
 
 const nf = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 

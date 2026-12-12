@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatNaira, fundedPercent } from "@/lib/currency";
 import { CategoryBadge, GlowBackdrop, GradientButton, ProgressBar } from "@/components/ui/brand";
 import { useBillRealtime, type BillDetail } from "@/hooks/useBillRealtime";
+import { isSampleBillId, normalizeSampleBillId } from "@/lib/sampleBills";
 
 export const Route = createFileRoute("/bills/$id")({
   head: () => ({ meta: [{ title: "Bill details — Chief" }] }),
@@ -24,7 +25,15 @@ function formatDate(iso: string | null): string {
 
 function BillPage() {
   const { id } = Route.useParams();
-  const { bill, loading, error, live } = useBillRealtime(id);
+  /*
+   * Links published before the `sample-` id prefix point at example bills by
+   * their bare slug (/bills/single-mum-rent, /bills/ada-school-fees, ...).
+   * Resolve those to the canonical example id so the illustration opens
+   * instead of a blank "Bill not found" page. Live UUID records are never
+   * rewritten - only ids that belong to the built-in example set.
+   */
+  const resolvedId = isSampleBillId(id) ? normalizeSampleBillId(id) : id;
+  const { bill, loading, error, live } = useBillRealtime(resolvedId);
 
   if (loading) {
     return (

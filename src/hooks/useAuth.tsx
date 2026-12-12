@@ -23,6 +23,11 @@ interface AuthSnapshot {
   user: User | null;
   profile: AuthProfile | null;
   loading: boolean;
+  /**
+   * True once the first session read (or first auth event) has settled.
+   * Page content may wait on it; the shared shell never does.
+   */
+  sessionResolved: boolean;
 }
 
 export interface Credentials {
@@ -45,9 +50,29 @@ let state: AuthSnapshot = {
   user: null,
   profile: null,
   loading: true,
+  sessionResolved: false,
 };
 const listeners = new Set<() => void>();
 let initialized = false;
+let sessionRevision = 0;
+
+const AUTH_TIMEOUT_MS = 3000;
+
+function withAuthTimeout<T>(promise: PromiseLike<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Authentication lookup timed out")), AUTH_TIMEOUT_MS);
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 function setState(patch: Partial<AuthSnapshot>) {
   state = { ...state, ...patch };
@@ -66,6 +91,7 @@ const serverSnapshot: AuthSnapshot = {
   user: null,
   profile: null,
   loading: true,
+  sessionResolved: false,
 };
 
 /**
@@ -78,18 +104,31 @@ function metadataRole(user: User | null): UserRole | null {
   return raw === "donor" || raw === "bill_requester" ? raw : null;
 }
 
+/**
+ * One bounded read of the signed-in account's profile row. Throws on transport
+ * or query errors so the caller can retry, and returns `null` only when the row
+ * genuinely does not exist.
+ */
+async function readProfileRow(user: User): Promise<AuthProfile | null> {
+  const { data, error } = await withAuthTimeout(
+    supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+  );
+  if (error) throw error;
+  return data ? (data as unknown as AuthProfile) : null;
+}
+
 async function loadProfile(user: User | null): Promise<AuthProfile | null> {
   if (!user) return null;
-  try {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", user.id)
-      .maybeSingle();
-    if (error) throw error;
-    if (data) return data as unknown as AuthProfile;
-  } catch (err) {
-    console.warn("[auth] Could not load profile", err);
+  // A single retry keeps a briefly slow/unreachable profile read from demoting
+  // a legitimate admin to a non-admin role and bouncing them off /admin.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const data = await readProfileRow(user);
+      if (data) return data;
+      break; // No row for this account: retrying cannot change that.
+    } catch (err) {
+      if (attempt === 1) console.warn("[auth] Could not load profile", err);
+    }
   }
   // The profile row could not be read. Fall back to the self-selected sign-up
   // role (never admin) so the UI stays usable; an account that never chose a
@@ -98,12 +137,13 @@ async function loadProfile(user: User | null): Promise<AuthProfile | null> {
 }
 
 async function applySession(session: Session | null) {
+  const revision = ++sessionRevision;
   const user = session?.user ?? null;
-  setState({ session, user });
+  setState({ session, user, profile: null, loading: Boolean(user) });
   const profile = await loadProfile(user);
-  // Ignore stale results if the user changed while loading.
-  if ((state.user?.id ?? null) === (user?.id ?? null)) {
-    setState({ profile, loading: false });
+  // A later auth event, even for the same user, supersedes this lookup.
+  if (revision === sessionRevision) {
+    setState({ profile, loading: false, sessionResolved: true });
   }
 }
 
@@ -111,20 +151,23 @@ function initAuth() {
   if (initialized || typeof window === "undefined") return;
   initialized = true;
 
-  supabase.auth
-    .getSession()
-    .then(({ data }) => applySession(data.session))
-    .catch((err) => {
-      console.error("[auth] getSession failed", err);
-      setState({ loading: false });
-    });
-
+  let authEventReceived = false;
   supabase.auth.onAuthStateChange((_event, session) => {
+    authEventReceived = true;
     // Defer to avoid running Supabase queries inside the auth callback.
     setTimeout(() => {
       void applySession(session);
     }, 0);
   });
+
+  withAuthTimeout(supabase.auth.getSession())
+    .then(({ data }) => {
+      if (!authEventReceived) void applySession(data.session);
+    })
+    .catch((err) => {
+      console.error("[auth] getSession failed", err);
+      if (!authEventReceived) setState({ loading: false, sessionResolved: true });
+    });
 }
 
 /* ------------------------------- actions ------------------------------ */
@@ -160,12 +203,15 @@ async function signUp({ email, password, role }: SignUpInput) {
 async function signOut() {
   const { error } = await supabase.auth.signOut();
   if (error) console.warn("[auth] signOut error", error);
-  setState({ session: null, user: null, profile: null, loading: false });
+  sessionRevision += 1;
+  setState({ session: null, user: null, profile: null, loading: false, sessionResolved: true });
 }
 
 async function refreshProfile() {
-  const profile = await loadProfile(state.user);
-  setState({ profile });
+  const user = state.user;
+  const revision = sessionRevision;
+  const profile = await loadProfile(user);
+  if (revision === sessionRevision) setState({ profile });
 }
 
 /**
@@ -218,6 +264,19 @@ export function useAuth() {
   return {
     ...snapshot,
     role,
+    roleResolved: !snapshot.loading,
+    profileResolved: !snapshot.loading,
+    /**
+     * Readiness of the shared shell (header, nav, footer, page frame).
+     *
+     * The shell must paint on the very first render — including the page's
+     * main <h1> — so these never wait for getSession(), a profile read or an
+     * auth event. Auth and role decisions belong to page content and remain
+     * available below via `loading`, `roleResolved`, `profileResolved`,
+     * `isAdmin` and `sessionResolved`.
+     */
+    shellReady: true as const,
+    shellLoading: false as const,
     isAuthenticated: Boolean(snapshot.user),
     isAdmin,
     isDonor: role === "donor",

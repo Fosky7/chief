@@ -7,7 +7,7 @@ import { EmptyState, ErrorState, LoadingState, SignInPrompt } from "@/components
 import { fetchBillRaised, fetchMyBills } from "@/lib/backend";
 import { CONTENT_MAX_WIDTH, useLayout } from "@/lib/layout";
 import { useSession } from "@/lib/session";
-import { spacing, usePalette } from "@/lib/theme";
+import { radius, spacing, usePalette } from "@/lib/theme";
 import type { Bill } from "@/lib/types";
 
 /** Load the signed-in user's own bills and attach each one's settled total. */
@@ -71,15 +71,30 @@ export default function DashboardScreen() {
 
   const header = (
     <View style={styles.header}>
+      <Text style={[styles.eyebrow, { color: palette.primary }]}>CHIEF</Text>
       <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>Dashboard</Text>
+      <View style={[styles.rule, { backgroundColor: palette.accent }]} />
       <Text style={[styles.subtitle, { color: palette.muted }]}>
         Bills you have submitted and their progress.
       </Text>
+      {userId && bills.length > 0 ? (
+        <View
+          style={[
+            styles.summary,
+            { backgroundColor: palette.surface, borderColor: palette.border, shadowColor: palette.shadow },
+          ]}
+        >
+          <Text style={[styles.summaryCount, { color: palette.primary }]}>{bills.length}</Text>
+          <Text style={[styles.summaryLabel, { color: palette.muted }]}>
+            {bills.length === 1 ? "bill submitted" : "bills submitted"}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 
   const signedOutBody = !accountsAvailable ? (
-    <EmptyState title="Accounts are not available right now" message="Please try again later." />
+    <EmptyState icon="🔌" title="Accounts are not available right now" message="Please try again later." />
   ) : sessionLoading ? (
     <LoadingState label="Checking your account…" />
   ) : (
@@ -115,6 +130,7 @@ export default function DashboardScreen() {
               <ErrorState message="Could not load your bills right now." onRetry={() => void load("initial")} />
             ) : (
               <EmptyState
+                icon="🧾"
                 title="No bills yet"
                 message="Bills you submit will appear here. Use the Create tab to add one."
               />
@@ -133,7 +149,26 @@ const styles = StyleSheet.create({
   signedOut: { padding: spacing.md, gap: spacing.md },
   column: { width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center" },
   header: { gap: spacing.xs, marginBottom: spacing.xs },
-  title: { fontSize: 24, fontWeight: "700" },
-  subtitle: { fontSize: 15, lineHeight: 21 },
+  eyebrow: { fontSize: 12, fontWeight: "800", letterSpacing: 1.6 },
+  title: { fontSize: 26, fontWeight: "800" },
+  rule: { width: 48, height: 4, borderRadius: 2, marginTop: spacing.xs },
+  subtitle: { fontSize: 15, lineHeight: 21, marginTop: spacing.xs },
+  summary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    alignSelf: "flex-start",
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginTop: spacing.sm,
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+  },
+  summaryCount: { fontSize: 20, fontWeight: "800" },
+  summaryLabel: { fontSize: 14, fontWeight: "600" },
   gap: { height: spacing.md },
 });

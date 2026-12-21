@@ -1,14 +1,34 @@
 import { useEffect, useState } from "react";
 import { Link, useRouter } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
 import { Screen } from "@/components/ui/Screen";
 import { TextField } from "@/components/ui/TextField";
 import { useSession } from "@/lib/session";
-import { spacing, usePalette } from "@/lib/theme";
+import { radius, spacing, usePalette } from "@/lib/theme";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** The brand tile: Chief violet square with the graduation-cap mark. */
+function BrandMark() {
+  const palette = usePalette();
+  return (
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel="Chief logo"
+      style={[
+        styles.mark,
+        { backgroundColor: palette.primary, borderColor: palette.border, shadowColor: palette.shadow },
+      ]}
+    >
+      <Ionicons name="school" size={30} color={palette.onPrimary} />
+    </View>
+  );
+}
 
 export default function SignInScreen() {
   const palette = usePalette();
@@ -73,8 +93,9 @@ export default function SignInScreen() {
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={[styles.brand, { color: palette.primary }]}>Chief</Text>
-        <Text style={[styles.title, { color: palette.text }]}>
+        <BrandMark />
+        <Text style={[styles.eyebrow, { color: palette.primary }]}>CHIEF</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
           {mode === "signIn" ? "Sign in to Chief" : "Create your Chief account"}
         </Text>
         <Text style={[styles.subtitle, { color: palette.muted }]}>
@@ -86,52 +107,78 @@ export default function SignInScreen() {
         <Notice text="Accounts are not available right now. Please try again later." tone="error" />
       ) : null}
 
-      <View style={styles.form}>
-        <TextField
-          label="Email"
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          textContentType="emailAddress"
-          placeholder="you@example.com"
-          editable={!busy}
-        />
-        <TextField
-          label="Password"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-          textContentType="password"
-          placeholder="Your password"
-          editable={!busy}
-          onSubmitEditing={submit}
-          returnKeyType="go"
-        />
-      </View>
+      <Card style={styles.formCard}>
+        <View style={styles.formHead}>
+          <View
+            style={[styles.iconWell, { backgroundColor: palette.surface, borderColor: palette.border }]}
+          >
+            <Ionicons
+              name={mode === "signIn" ? "log-in-outline" : "person-add-outline"}
+              size={20}
+              color={palette.primary}
+            />
+          </View>
+          <View style={styles.formHeadText}>
+            <Text style={[styles.formTitle, { color: palette.text }]}>
+              {mode === "signIn" ? "Welcome back" : "New here?"}
+            </Text>
+            <Text style={[styles.formHint, { color: palette.muted }]}>
+              {mode === "signIn"
+                ? "Sign in to submit bills, track them and donate."
+                : "Create an account to submit a bill for review."}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.form}>
+          <TextField
+            label="Email"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            placeholder="you@example.com"
+            editable={!busy}
+          />
+          <TextField
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            textContentType="password"
+            placeholder="Your password"
+            editable={!busy}
+            onSubmitEditing={submit}
+            returnKeyType="go"
+          />
+        </View>
+      </Card>
 
       {error ? <Notice text={error} tone="error" /> : null}
       {info ? <Notice text={info} /> : null}
 
-      <Button
-        label={mode === "signIn" ? "Sign in" : "Create account"}
-        onPress={submit}
-        busy={busy}
-        disabled={!accountsAvailable}
-      />
-      <Button
-        label={mode === "signIn" ? "Create an account instead" : "I already have an account"}
-        variant="secondary"
-        onPress={() => {
-          setError(null);
-          setInfo(null);
-          setMode(mode === "signIn" ? "signUp" : "signIn");
-        }}
-        disabled={busy}
-      />
+      <View style={styles.ctaBlock}>
+        <Button
+          label={mode === "signIn" ? "Sign in" : "Create account"}
+          onPress={submit}
+          busy={busy}
+          disabled={!accountsAvailable}
+        />
+        <Button
+          label={mode === "signIn" ? "Create an account instead" : "I already have an account"}
+          variant="secondary"
+          onPress={() => {
+            setError(null);
+            setInfo(null);
+            setMode(mode === "signIn" ? "signUp" : "signIn");
+          }}
+          disabled={busy}
+        />
+      </View>
 
       <View style={styles.footer}>
         <Link href="/(tabs)" style={[styles.link, { color: palette.muted }]}>
@@ -143,11 +190,38 @@ export default function SignInScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: { gap: spacing.xs, paddingTop: spacing.lg },
-  brand: { fontSize: 20, fontWeight: "800", letterSpacing: 1 },
-  title: { fontSize: 24, fontWeight: "700" },
-  subtitle: { fontSize: 15, lineHeight: 21 },
+  header: { alignItems: "center", gap: spacing.xs, paddingTop: spacing.lg, paddingBottom: spacing.xs },
+  mark: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: spacing.sm,
+    shadowOpacity: 0.26,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 5,
+  },
+  eyebrow: { fontSize: 12, fontWeight: "800", letterSpacing: 1.6 },
+  title: { fontSize: 24, fontWeight: "800", letterSpacing: -0.3, textAlign: "center" },
+  subtitle: { fontSize: 15, lineHeight: 21, textAlign: "center", paddingHorizontal: spacing.sm },
+  formCard: { gap: spacing.md },
+  formHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm + 4 },
+  iconWell: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  formHeadText: { flex: 1, gap: 2 },
+  formTitle: { fontSize: 16, fontWeight: "800" },
+  formHint: { fontSize: 13.5, lineHeight: 19 },
   form: { gap: spacing.md },
+  ctaBlock: { gap: spacing.sm },
   footer: { alignItems: "center", paddingVertical: spacing.md },
   link: { fontSize: 15, textDecorationLine: "underline" },
 });

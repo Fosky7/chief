@@ -8,7 +8,7 @@ import { TextField } from "@/components/ui/TextField";
 import { EmptyState, LoadingState, SignInPrompt } from "@/components/RequestState";
 import { createBill } from "@/lib/backend";
 import { useSession } from "@/lib/session";
-import { radius, spacing, usePalette } from "@/lib/theme";
+import { categoryTint, radius, spacing, usePalette } from "@/lib/theme";
 import { BILL_CATEGORIES, parseNairaAmount } from "@/lib/types";
 
 export default function CreateScreen() {

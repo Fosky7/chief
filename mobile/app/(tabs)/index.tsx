@@ -6,7 +6,7 @@ import { BillCard } from "@/components/BillCard";
 import { EmptyState, ErrorState, LoadingState } from "@/components/RequestState";
 import { fetchBillRaised, fetchBills } from "@/lib/backend";
 import { CONTENT_MAX_WIDTH, useLayout } from "@/lib/layout";
-import { spacing, usePalette } from "@/lib/theme";
+import { radius, spacing, usePalette } from "@/lib/theme";
 import type { Bill } from "@/lib/types";
 
 /** Load the public bills and attach each one's settled total. */

@@ -22,8 +22,10 @@ export function Button({ label, onPress, variant = "primary", busy = false, disa
       onPress={() => { tapFeedback(); onPress(); }}
       style={({ pressed }) => [
         styles.base,
+        primary ? styles.primary : null,
         { backgroundColor: primary ? palette.primary : palette.surface, borderColor: primary ? palette.primary : palette.border },
-        (pressed || inactive) && styles.dimmed,
+        pressed && styles.pressed,
+        inactive && styles.dimmed,
       ]}
     >
       {busy
@@ -34,7 +36,15 @@ export function Button({ label, onPress, variant = "primary", busy = false, disa
 }
 
 const styles = StyleSheet.create({
-  base: { minHeight: 48, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.md },
+  base: { minHeight: 52, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.lg },
+  primary: {
+    shadowColor: "#4C1D95",
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  pressed: { opacity: 0.9, transform: [{ scale: 0.99 }] },
   dimmed: { opacity: 0.6 },
-  label: { fontSize: 16, fontWeight: "600" },
+  label: { fontSize: 16, fontWeight: "700", letterSpacing: 0.2 },
 });

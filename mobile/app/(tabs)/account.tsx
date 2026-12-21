@@ -39,9 +39,13 @@ export default function AccountScreen() {
 
   return (
     <Screen>
-      <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
-        Account
-      </Text>
+      <View style={styles.header}>
+        <Text style={[styles.eyebrow, { color: palette.primary }]}>CHIEF</Text>
+        <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
+          Account
+        </Text>
+        <View style={[styles.rule, { backgroundColor: palette.accent }]} />
+      </View>
 
       {!accountsAvailable ? (
         <Notice text="This app has no accounts yet. They appear here once the website has a backend." />
@@ -49,8 +53,13 @@ export default function AccountScreen() {
         <Notice text="Checking your session…" />
       ) : session ? (
         <>
-          <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-            <View style={[styles.badge, { backgroundColor: palette.primary }]}>
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: palette.surface, borderColor: palette.border, shadowColor: palette.shadow },
+            ]}
+          >
+            <View style={[styles.badge, { backgroundColor: palette.primary, shadowColor: palette.shadow }]}>
               <Text style={[styles.badgeText, { color: palette.onPrimary }]}>
                 {initialFor(session.user?.email)}
               </Text>
@@ -73,21 +82,30 @@ export default function AccountScreen() {
             onPress={() => router.push("/dashboard")}
             style={({ pressed }) => [
               styles.linkRow,
-              { backgroundColor: palette.surface, borderColor: palette.border },
+              { backgroundColor: palette.surface, borderColor: palette.border, shadowColor: palette.shadow },
               pressed && styles.pressed,
             ]}
           >
-            <Text style={[styles.linkLabel, { color: palette.text }]}>Your dashboard</Text>
-            <Text style={[styles.linkHint, { color: palette.muted }]}>Track your bills</Text>
+            <View style={[styles.linkIcon, { backgroundColor: palette.background, borderColor: palette.border }]}>
+              <Text style={[styles.linkGlyph, { color: palette.primary }]}>₦</Text>
+            </View>
+            <View style={styles.linkText}>
+              <Text style={[styles.linkLabel, { color: palette.text }]}>Your dashboard</Text>
+              <Text style={[styles.linkHint, { color: palette.muted }]}>Track your bills</Text>
+            </View>
+            <Text style={[styles.chevron, { color: palette.primary }]}>›</Text>
           </Pressable>
 
           <Button label="Sign out" variant="secondary" busy={busy} disabled={busy} onPress={() => void handleSignOut()} />
         </>
       ) : (
         <>
-          <Text style={[styles.body, { color: palette.muted }]}>
-            Sign in or create a Chief account to submit bills, track them and donate.
-          </Text>
+          <View style={[styles.panel, { backgroundColor: palette.surface, borderColor: palette.border, shadowColor: palette.shadow }]}>
+            <Text style={[styles.panelGlyph, { color: palette.primary }]}>👤</Text>
+            <Text style={[styles.body, { color: palette.muted }]}>
+              Sign in or create a Chief account to submit bills, track them and donate.
+            </Text>
+          </View>
           <SignInPrompt
             message="Use the same email and password as the Chief website."
             onSignIn={() => router.push("/sign-in")}
@@ -99,34 +117,74 @@ export default function AccountScreen() {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 28, fontWeight: "700" },
-  body: { fontSize: 16, lineHeight: 23 },
+  header: { gap: spacing.xs, marginBottom: spacing.xs },
+  eyebrow: { fontSize: 12, fontWeight: "800", letterSpacing: 1.6 },
+  title: { fontSize: 28, fontWeight: "800" },
+  rule: { width: 48, height: 4, borderRadius: 2, marginTop: spacing.xs },
+  body: { fontSize: 16, lineHeight: 23, textAlign: "center" },
+  panel: {
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    alignItems: "center",
+    gap: spacing.sm,
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+  },
+  panelGlyph: { fontSize: 28, fontWeight: "800" },
   card: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
     borderWidth: 1,
     borderRadius: radius.lg,
-    padding: spacing.md,
+    padding: spacing.lg,
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
   badge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  badgeText: { fontSize: 22, fontWeight: "800" },
+  profileText: { flex: 1, gap: spacing.xs },
+  name: { fontSize: 17, fontWeight: "800" },
+  muted: { fontSize: 14, lineHeight: 20 },
+  linkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+  },
+  linkIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeText: { fontSize: 20, fontWeight: "800" },
-  profileText: { flex: 1, gap: spacing.xs },
-  name: { fontSize: 16, fontWeight: "700" },
-  muted: { fontSize: 14, lineHeight: 20 },
-  linkRow: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
+  linkGlyph: { fontSize: 18, fontWeight: "800" },
+  linkText: { flex: 1, gap: 2 },
   pressed: { opacity: 0.75 },
   linkLabel: { fontSize: 16, fontWeight: "700" },
   linkHint: { fontSize: 14 },
+  chevron: { fontSize: 24, fontWeight: "700" },
 });

@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { formatNaira, progressPercent, type Bill } from "@/lib/types";
-import { radius, spacing, usePalette } from "@/lib/theme";
+import { radius, spacing, useCategoryTint, usePalette } from "@/lib/theme";
 
 interface Props {
   bill: Bill;
@@ -10,6 +10,7 @@ interface Props {
 /** The shared bill summary card used by list and detail screens. */
 export function BillCard({ bill, onPress }: Props) {
   const palette = usePalette();
+  const tint = useCategoryTint(bill.category);
   const raised = bill.raised;
   const goal = bill.goalAmount > 0 ? bill.goalAmount : bill.amount;
   const pct = progressPercent(raised, goal);
@@ -28,12 +29,16 @@ export function BillCard({ bill, onPress }: Props) {
       onPress={onPress}
       style={({ pressed }) => [
         styles.card,
-        { backgroundColor: palette.surface, borderColor: palette.border },
+        { backgroundColor: palette.surface, borderColor: palette.border, shadowColor: palette.shadow },
         pressed && styles.pressed,
       ]}
     >
       <View style={styles.topRow}>
-        <Text style={[styles.category, { color: palette.muted }]}>{bill.category}</Text>
+        <View style={[styles.pill, { backgroundColor: tint.bg, borderColor: tint.border }]}>
+          <Text style={[styles.pillLabel, { color: tint.text }]} numberOfLines={1}>
+            {bill.category}
+          </Text>
+        </View>
         <Text style={[styles.status, { color: statusColor }]}>{status}</Text>
       </View>
 
@@ -48,30 +53,40 @@ export function BillCard({ bill, onPress }: Props) {
       ) : null}
 
       <View style={[styles.track, { backgroundColor: palette.border }]}>
-        <View style={[styles.fill, { backgroundColor: palette.primary, width: `${pct}%` }]} />
+        <View style={[styles.fill, { backgroundColor: palette.accent, width: `${pct}%` }]} />
       </View>
 
       <View style={styles.bottomRow}>
         <Text style={[styles.raised, { color: palette.text }]}>{formatNaira(raised)}</Text>
         <Text style={[styles.goal, { color: palette.muted }]}>of {formatNaira(goal)}</Text>
-        <Text style={[styles.pct, { color: palette.primary }]}>{pct}%</Text>
+        <Text style={[styles.pct, { color: palette.accent }]}>{pct}%</Text>
       </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
-  pressed: { opacity: 0.75 },
-  topRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  category: { fontSize: 12, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.5 },
-  status: { fontSize: 12, fontWeight: "600", textTransform: "capitalize" },
+  card: {
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
+  },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.995 }] },
+  topRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm },
+  pill: { borderWidth: 1, borderRadius: radius.lg, paddingHorizontal: 10, paddingVertical: 4, maxWidth: "65%" },
+  pillLabel: { fontSize: 12, fontWeight: "700", letterSpacing: 0.3 },
+  status: { fontSize: 12, fontWeight: "700", textTransform: "capitalize" },
   title: { fontSize: 18, fontWeight: "700", lineHeight: 24 },
   biller: { fontSize: 13 },
   track: { height: 8, borderRadius: 4, overflow: "hidden", marginTop: spacing.xs },
   fill: { height: 8, borderRadius: 4 },
   bottomRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs, marginTop: spacing.xs },
-  raised: { fontSize: 15, fontWeight: "700" },
+  raised: { fontSize: 16, fontWeight: "800" },
   goal: { fontSize: 13, flex: 1 },
-  pct: { fontSize: 14, fontWeight: "700" },
+  pct: { fontSize: 14, fontWeight: "800" },
 });

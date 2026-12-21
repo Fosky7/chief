@@ -122,7 +122,8 @@ const styles = StyleSheet.create({
   content: { padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
   column: { width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center" },
   header: { gap: spacing.sm, marginBottom: spacing.xs },
-  title: { fontSize: 24, fontWeight: "700" },
+  eyebrow: { fontSize: 12, fontWeight: "800", letterSpacing: 1.4 },
+  title: { fontSize: 26, fontWeight: "800" },
   subtitle: { fontSize: 15, lineHeight: 21 },
   gap: { height: spacing.md },
 });

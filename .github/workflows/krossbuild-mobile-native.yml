@@ -96,7 +96,7 @@ jobs:
           if [ -n "$KROSS_ANDROID_KEYSTORE" ]; then
             printf '%s' "$KROSS_ANDROID_KEYSTORE" | base64 --decode > .krossbuild/mobile/upload.jks
           else
-            keytool -genkeypair -v -keystore .krossbuild/mobile/upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000 -storepass "$KROSS_ANDROID_STORE_PASSWORD" -keypass "$KROSS_ANDROID_KEY_PASSWORD" -dname "CN=Mobile Upload, OU=Mobile, O=App Owner, L=Unknown, ST=Unknown, C=US"
+            keytool -genkeypair -v -storetype JKS -keystore .krossbuild/mobile/upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000 -storepass "$KROSS_ANDROID_STORE_PASSWORD" -keypass "$KROSS_ANDROID_KEY_PASSWORD" -dname "CN=Mobile Upload, OU=Mobile, O=App Owner, L=Unknown, ST=Unknown, C=US"
             node .krossbuild/mobile/report-native.mjs android-key
           fi
       - name: Build, sign and upload beta

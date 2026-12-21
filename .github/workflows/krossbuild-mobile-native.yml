@@ -55,17 +55,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-java@v4
-        if: env.KROSS_MODE == 'test' && matrix.platform == 'ios'
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install local device screen checker
-        if: env.KROSS_MODE == 'test'
-        continue-on-error: true
-        run: |
-          curl -fsSL https://get.maestro.mobile.dev -o /tmp/install-maestro.sh
-          bash /tmp/install-maestro.sh
       - name: Prepare the native app (shared backend, permissions, version)
         run: node .krossbuild/mobile/prepare-native.mjs
       - name: Install the native app

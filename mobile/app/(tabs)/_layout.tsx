@@ -13,6 +13,7 @@ function tabIcon(active: IconName, idle: IconName) {
   };
 }
 
+/** Chief brand default: violet tab bar with a soft surface and top hairline. */
 export default function TabsLayout() {
   const palette = usePalette();
   const insets = useSafeAreaInsets();
@@ -23,22 +24,26 @@ export default function TabsLayout() {
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.muted,
         tabBarActiveBackgroundColor: "transparent",
+        // The shell blends into the tinted surface used by every screen.
+        sceneStyle: { backgroundColor: palette.background },
         // Room for the icon and its label above the phone's own bottom bar.
         tabBarStyle: {
           backgroundColor: palette.surface,
           borderTopColor: palette.border,
           borderTopWidth: 1,
-          height: 60 + insets.bottom,
-          paddingTop: 6,
+          height: 62 + insets.bottom,
+          paddingTop: 8,
           paddingBottom: insets.bottom + 8,
           shadowColor: palette.shadow,
-          shadowOpacity: palette.mode === "dark" ? 0 : 0.08,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: -4 },
-          elevation: 8,
+          shadowOpacity: palette.mode === "dark" ? 0 : 0.14,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: -6 },
+          elevation: 12,
         },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "700", letterSpacing: 0.2 },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: "800", letterSpacing: 0.3 },
         tabBarItemStyle: { paddingVertical: 2 },
+        tabBarIconStyle: { marginBottom: -2 },
+        tabBarHideOnKeyboard: true,
       }}
     >
       <Tabs.Screen name="index" options={{ title: "Home", tabBarIcon: tabIcon("home", "home-outline") }} />

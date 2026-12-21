@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { Card, CategoryBadge, ProgressBar, StatusBadge } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import { TextField } from "@/components/ui/TextField";
@@ -9,7 +11,7 @@ import { EmptyState, ErrorState, LoadingState, SignInPrompt } from "@/components
 import { fetchBillById, fetchBillRaised, requireBackend } from "@/lib/backend";
 import { CONTENT_MAX_WIDTH, useLayout } from "@/lib/layout";
 import { useSession } from "@/lib/session";
-import { radius, spacing, useCategoryTint, usePalette } from "@/lib/theme";
+import { radius, spacing, usePalette } from "@/lib/theme";
 import { formatNaira, parseNairaAmount, progressPercent, type Bill } from "@/lib/types";
 
 /** Minimum donation the backend accepts, in naira. */
@@ -37,7 +39,6 @@ export default function BillDetailScreen() {
   const { session, loading: sessionLoading, accountsAvailable } = useSession();
 
   const [bill, setBill] = useState<Bill | null>(null);
-  const categoryTint = useCategoryTint(bill?.category ?? "");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -197,8 +198,13 @@ export default function BillDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Go back"
           onPress={() => router.back()}
-          style={[styles.back, { borderColor: palette.border, backgroundColor: palette.surface }]}
+          style={({ pressed }) => [
+            styles.back,
+            { borderColor: palette.border, backgroundColor: palette.surface, shadowColor: palette.shadow },
+            pressed ? styles.backPressed : null,
+          ]}
         >
+          <Ionicons name="chevron-back" size={18} color={palette.primary} />
           <Text style={[styles.backLabel, { color: palette.text }]}>Back</Text>
         </Pressable>
         <Text accessibilityRole="header" style={[styles.topTitle, { color: palette.text }]} numberOfLines={1}>
@@ -221,33 +227,39 @@ export default function BillDetailScreen() {
         ) : (
           <>
             <View style={styles.header}>
-              <View style={[styles.categoryPill, { backgroundColor: categoryTint.bg, borderColor: categoryTint.border }]}>
-                <Text style={[styles.category, { color: categoryTint.text }]} numberOfLines={1}>
-                  {bill.category}
-                </Text>
+              <View style={styles.badgeRow}>
+                <CategoryBadge category={bill.category} />
+                <StatusBadge status={bill.status} />
               </View>
-              <Text style={[styles.title, { color: palette.text }]}>{bill.title}</Text>
+              <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
+                {bill.title}
+              </Text>
               {bill.billerName ? (
-                <Text style={[styles.biller, { color: palette.muted }]}>Biller: {bill.billerName}</Text>
+                <View style={styles.billerRow}>
+                  <Ionicons name="business-outline" size={15} color={palette.muted} />
+                  <Text style={[styles.biller, { color: palette.muted }]} numberOfLines={1}>
+                    {bill.billerName}
+                  </Text>
+                </View>
               ) : null}
             </View>
 
-            <View
-              style={[
-                styles.card,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                  shadowColor: palette.shadow,
-                },
-              ]}
-            >
-              <Text style={[styles.amount, { color: palette.text }]}>{formatNaira(bill.amount)}</Text>
-              <Text style={[styles.amountLabel, { color: palette.muted }]}>Amount requested</Text>
-
-              <View style={[styles.track, { backgroundColor: palette.border }]}>
-                <View style={[styles.fillBar, { backgroundColor: palette.accent, width: `${pct}%` }]} />
+            <Card style={styles.card}>
+              <View style={styles.amountRow}>
+                <View style={styles.amountText}>
+                  <Text style={[styles.amount, { color: palette.text }]}>{formatNaira(bill.amount)}</Text>
+                  <Text style={[styles.amountLabel, { color: palette.muted }]}>Amount requested</Text>
+                </View>
+                <View style={[styles.amountWell, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+                  <Ionicons name="wallet-outline" size={20} color={palette.primary} />
+                </View>
               </View>
+
+              <ProgressBar
+                percent={pct}
+                accessibilityLabel={`${formatNaira(raised)} raised of ${formatNaira(goal)}`}
+                style={styles.track}
+              />
 
               <View style={styles.progressRow}>
                 <Text style={[styles.raised, { color: palette.text }]}>{formatNaira(raised)} raised</Text>
@@ -261,7 +273,7 @@ export default function BillDetailScreen() {
               ) : (
                 <Text style={[styles.remaining, { color: palette.accent }]}>Goal reached</Text>
               )}
-            </View>
+            </Card>
 
             <View
               style={[
@@ -336,23 +348,39 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     borderBottomWidth: 1,
   },
-  back: { borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
-  backLabel: { fontSize: 15, fontWeight: "600" },
+  back: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  backPressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
+  backLabel: { fontSize: 15, fontWeight: "700" },
   topTitle: { fontSize: 17, fontWeight: "700", flex: 1 },
   content: { padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
   column: { width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center" },
-  header: { gap: spacing.xs },
-  categoryPill: {
-    alignSelf: "flex-start",
+  header: { gap: spacing.sm },
+  badgeRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs },
+  title: { fontSize: 25, fontWeight: "800", lineHeight: 32, letterSpacing: -0.3 },
+  billerRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  biller: { fontSize: 14, flex: 1 },
+  amountRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  amountText: { flex: 1, gap: 2 },
+  amountWell: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     borderWidth: 1,
-    borderRadius: radius.lg,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    maxWidth: "80%",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  category: { fontSize: 12, fontWeight: "700", letterSpacing: 0.3 },
-  title: { fontSize: 24, fontWeight: "700", lineHeight: 31 },
-  biller: { fontSize: 14 },
   card: {
     borderWidth: 1,
     borderRadius: radius.lg,
@@ -375,8 +403,7 @@ const styles = StyleSheet.create({
   },
   amount: { fontSize: 28, fontWeight: "800" },
   amountLabel: { fontSize: 13 },
-  track: { height: 10, borderRadius: 5, overflow: "hidden", marginTop: spacing.xs },
-  fillBar: { height: 10, borderRadius: 5 },
+  track: { marginTop: spacing.xs },
   progressRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   raised: { fontSize: 15, fontWeight: "700" },
   goal: { fontSize: 13, flex: 1 },

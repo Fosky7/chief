@@ -18,9 +18,10 @@ export default function RootLayout() {
           screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: palette.background },
-            headerStyle: { backgroundColor: palette.background },
+            headerStyle: { backgroundColor: palette.surface },
             headerTintColor: palette.primary,
-            headerTitleStyle: { color: palette.text, fontWeight: "700" },
+            headerTitleStyle: { color: palette.text, fontWeight: "800" },
+            headerShadowVisible: false,
           }}
         >
           <Stack.Screen name="(tabs)" options={{ title: "Chief" }} />

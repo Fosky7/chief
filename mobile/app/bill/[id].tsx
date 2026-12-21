@@ -1,0 +1,329 @@
+import { useCallback, useEffect, useState } from "react";
+import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { Button } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Notice";
+import { TextField } from "@/components/ui/TextField";
+import { EmptyState, ErrorState, LoadingState, SignInPrompt } from "@/components/RequestState";
+import { fetchBillById, fetchBillRaised, requireBackend } from "@/lib/backend";
+import { CONTENT_MAX_WIDTH, useLayout } from "@/lib/layout";
+import { useSession } from "@/lib/session";
+import { radius, spacing, usePalette } from "@/lib/theme";
+import { formatNaira, parseNairaAmount, progressPercent, type Bill } from "@/lib/types";
+
+/** Minimum donation the backend accepts, in naira. */
+const MIN_DONATION = 100;
+
+/** Friendly message for a failed edge-function call; never raw backend text. */
+function friendlyPaymentError(error: unknown, fallback: string): string {
+  const err = error as { message?: string; context?: Response } | null;
+  const message = err?.message ?? "";
+  if (/not\s+configured|not_configured/i.test(message)) {
+    return "Payments are not configured. Please try again later.";
+  }
+  if (err?.context?.status === 503) {
+    return "Payments are not configured. Please try again later.";
+  }
+  return fallback;
+}
+
+export default function BillDetailScreen() {
+  const palette = usePalette();
+  const router = useRouter();
+  const { isTablet } = useLayout();
+  const params = useLocalSearchParams<{ id?: string }>();
+  const billId = typeof params.id === "string" ? params.id : Array.isArray(params.id) ? params.id[0] : "";
+  const { session, loading: sessionLoading, accountsAvailable } = useSession();
+
+  const [bill, setBill] = useState<Bill | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const [amountText, setAmountText] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; tone: "info" | "error" } | null>(null);
+  const [pendingRef, setPendingRef] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const load = useCallback(
+    async (mode: "initial" | "refresh") => {
+      if (!billId) {
+        setLoading(false);
+        setFailed(false);
+        setBill(null);
+        return;
+      }
+      if (mode === "refresh") setRefreshing(true);
+      else setLoading(true);
+      setFailed(false);
+      try {
+        const found = await fetchBillById(billId);
+        if (!found) {
+          setBill(null);
+          return;
+        }
+        let raised = found.raised;
+        if (raised <= 0) {
+          try {
+            raised = await fetchBillRaised(found.id);
+          } catch {
+            raised = found.raised;
+          }
+        }
+        setBill({ ...found, raised });
+      } catch {
+        setFailed(true);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [billId],
+  );
+
+  useEffect(() => {
+    void load("initial");
+  }, [load]);
+
+  const goal = bill ? (bill.goalAmount > 0 ? bill.goalAmount : bill.amount) : 0;
+  const raised = bill?.raised ?? 0;
+  const pct = progressPercent(raised, goal);
+  const remaining = Math.max(0, goal - raised);
+
+  async function startDonation() {
+    if (!bill || starting) return;
+    setNotice(null);
+    const amount = parseNairaAmount(amountText);
+    if (!Number.isFinite(amount) || !Number.isInteger(amount)) {
+      setNotice({ text: "Enter a whole naira amount.", tone: "error" });
+      return;
+    }
+    if (amount < MIN_DONATION) {
+      setNotice({ text: `The minimum donation is ${formatNaira(MIN_DONATION)}.`, tone: "error" });
+      return;
+    }
+    if (remaining > 0 && amount > remaining) {
+      setNotice({ text: "That's more than this bill still needs.", tone: "error" });
+      return;
+    }
+    if (!session) {
+      setNotice({ text: "Sign in to donate.", tone: "error" });
+      return;
+    }
+    setStarting(true);
+    try {
+      const { data, error } = await requireBackend().functions.invoke("paystack-initialize", {
+        body: {
+          bill_id: bill.id,
+          amount,
+          amount_minor: amount * 100,
+          currency: "NGN",
+        },
+      });
+      if (error) {
+        setNotice({ text: friendlyPaymentError(error, "Could not start checkout. Please try again."), tone: "error" });
+        return;
+      }
+      const payload = (data ?? {}) as Record<string, unknown>;
+      const inner = (payload.data && typeof payload.data === "object" ? payload.data : payload) as Record<string, unknown>;
+      const url = String(inner.authorization_url ?? inner.authorizationUrl ?? "");
+      const reference = String(inner.reference ?? "");
+      if (!url || !reference) {
+        setNotice({ text: "Could not start checkout. Please try again.", tone: "error" });
+        return;
+      }
+      setPendingRef(reference);
+      const opened = await Linking.openURL(url).then(
+        () => true,
+        () => false,
+      );
+      if (!opened) {
+        setNotice({ text: "Could not open the Paystack checkout. Please try again.", tone: "error" });
+        return;
+      }
+      setNotice({ text: "Complete the payment in the checkout window, then check your payment status here.", tone: "info" });
+    } catch (error) {
+      setNotice({ text: friendlyPaymentError(error, "Could not start checkout. Please try again."), tone: "error" });
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function checkPayment() {
+    if (!pendingRef || checking) return;
+    setChecking(true);
+    setNotice(null);
+    try {
+      const { data, error } = await requireBackend().functions.invoke("paystack-verify", {
+        body: { reference: pendingRef },
+      });
+      if (error) {
+        setNotice({ text: friendlyPaymentError(error, "Could not check this payment right now."), tone: "error" });
+        return;
+      }
+      const payload = (data ?? {}) as Record<string, unknown>;
+      const verified = payload.verified === true;
+      if (verified) {
+        setNotice({ text: "Thank you for giving! Your donation was confirmed.", tone: "info" });
+        setPendingRef(null);
+        setAmountText("");
+        void load("refresh");
+      } else {
+        setNotice({ text: "That payment has not been confirmed yet. Please try again in a moment.", tone: "info" });
+      }
+    } catch (error) {
+      setNotice({ text: friendlyPaymentError(error, "Could not check this payment right now."), tone: "error" });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const column = isTablet ? styles.column : null;
+
+  const signInBody = (
+    <SignInPrompt
+      message="Sign in to donate to this bill. Donations are only accepted from a Chief account."
+      onSignIn={() => router.push("/sign-in")}
+    />
+  );
+
+  return (
+    <SafeAreaView style={[styles.fill, { backgroundColor: palette.background }]} edges={["top", "left", "right"]}>
+      <View style={[styles.topBar, { borderBottomColor: palette.border }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          onPress={() => router.back()}
+          style={[styles.back, { borderColor: palette.border, backgroundColor: palette.surface }]}
+        >
+          <Text style={[styles.backLabel, { color: palette.text }]}>Back</Text>
+        </Pressable>
+        <Text accessibilityRole="header" style={[styles.topTitle, { color: palette.text }]} numberOfLines={1}>
+          Bill details
+        </Text>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[styles.content, column]}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void load("refresh")} tintColor={palette.primary} />
+        }
+      >
+        {loading ? (
+          <LoadingState label="Loading this bill…" />
+        ) : failed ? (
+          <ErrorState message="Could not load this bill right now." onRetry={() => void load("initial")} />
+        ) : !bill ? (
+          <EmptyState title="Bill not found" message="This bill may have been removed or is not yet approved." />
+        ) : (
+          <>
+            <View style={styles.header}>
+              <Text style={[styles.category, { color: palette.muted }]}>{bill.category}</Text>
+              <Text style={[styles.title, { color: palette.text }]}>{bill.title}</Text>
+              {bill.billerName ? (
+                <Text style={[styles.biller, { color: palette.muted }]}>Biller: {bill.billerName}</Text>
+              ) : null}
+            </View>
+
+            <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+              <Text style={[styles.amount, { color: palette.text }]}>{formatNaira(bill.amount)}</Text>
+              <Text style={[styles.amountLabel, { color: palette.muted }]}>Amount requested</Text>
+
+              <View style={[styles.track, { backgroundColor: palette.border }]}>
+                <View style={[styles.fillBar, { backgroundColor: palette.primary, width: `${pct}%` }]} />
+              </View>
+
+              <View style={styles.progressRow}>
+                <Text style={[styles.raised, { color: palette.text }]}>{formatNaira(raised)} raised</Text>
+                <Text style={[styles.goal, { color: palette.muted }]}>of {formatNaira(goal)}</Text>
+                <Text style={[styles.pct, { color: palette.primary }]}>{pct}%</Text>
+              </View>
+              {remaining > 0 ? (
+                <Text style={[styles.remaining, { color: palette.muted }]}>
+                  {formatNaira(remaining)} still needed
+                </Text>
+              ) : (
+                <Text style={[styles.remaining, { color: palette.primary }]}>Goal reached</Text>
+              )}
+            </View>
+
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Description</Text>
+              <Text style={[styles.story, { color: palette.muted }]}>
+                {bill.story && bill.story.trim().length > 0 ? bill.story : "No description was provided for this bill."}
+              </Text>
+            </View>
+
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Donate</Text>
+              {!accountsAvailable ? (
+                <Notice text="Accounts are not available right now. Please try again later." tone="error" />
+              ) : sessionLoading ? (
+                <LoadingState label="Checking your account…" />
+              ) : !session ? (
+                signInBody
+              ) : (
+                <>
+                  <TextField
+                    label="Amount (naira)"
+                    value={amountText}
+                    onChangeText={setAmountText}
+                    keyboardType="number-pad"
+                    placeholder="e.g. 5000"
+                    editable={!starting}
+                  />
+                  {notice ? <Notice text={notice.text} tone={notice.tone} /> : null}
+                  <Button label="Donate" onPress={() => void startDonation()} busy={starting} />
+                  {pendingRef ? (
+                    <Button
+                      label="I've paid — check status"
+                      variant="secondary"
+                      onPress={() => void checkPayment()}
+                      busy={checking}
+                    />
+                  ) : null}
+                </>
+              )}
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+  },
+  back: { borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  backLabel: { fontSize: 15, fontWeight: "600" },
+  topTitle: { fontSize: 17, fontWeight: "700", flex: 1 },
+  content: { padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
+  column: { width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center" },
+  header: { gap: spacing.xs },
+  category: { fontSize: 12, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.5 },
+  title: { fontSize: 24, fontWeight: "700", lineHeight: 31 },
+  biller: { fontSize: 14 },
+  card: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
+  amount: { fontSize: 26, fontWeight: "800" },
+  amountLabel: { fontSize: 13 },
+  track: { height: 10, borderRadius: 5, overflow: "hidden", marginTop: spacing.xs },
+  fillBar: { height: 10, borderRadius: 5 },
+  progressRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  raised: { fontSize: 15, fontWeight: "700" },
+  goal: { fontSize: 13, flex: 1 },
+  pct: { fontSize: 15, fontWeight: "700" },
+  remaining: { fontSize: 14 },
+  section: { gap: spacing.sm },
+  sectionTitle: { fontSize: 18, fontWeight: "700" },
+  story: { fontSize: 15, lineHeight: 22 },
+});

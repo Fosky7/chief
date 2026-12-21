@@ -6,7 +6,7 @@ import { usePalette } from "@/lib/theme";
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
-/** One tab's icon: filled in Chief green when active, outline when not. */
+/** One tab's icon: filled in Chief violet when active, outline when not. */
 function tabIcon(active: IconName, idle: IconName) {
   return function TabBarIcon({ focused, size, color }: { focused: boolean; size: number; color: ColorValue }) {
     return <Ionicons name={focused ? active : idle} color={color as string} size={size} />;
@@ -22,9 +22,23 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.muted,
+        tabBarActiveBackgroundColor: "transparent",
         // Room for the icon and its label above the phone's own bottom bar.
-        tabBarStyle: { backgroundColor: palette.background, borderTopColor: palette.border, height: 60 + insets.bottom, paddingTop: 6, paddingBottom: insets.bottom + 8 },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
+        tabBarStyle: {
+          backgroundColor: palette.surface,
+          borderTopColor: palette.border,
+          borderTopWidth: 1,
+          height: 60 + insets.bottom,
+          paddingTop: 6,
+          paddingBottom: insets.bottom + 8,
+          shadowColor: palette.shadow,
+          shadowOpacity: palette.mode === "dark" ? 0 : 0.08,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: -4 },
+          elevation: 8,
+        },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: "700", letterSpacing: 0.2 },
+        tabBarItemStyle: { paddingVertical: 2 },
       }}
     >
       <Tabs.Screen name="index" options={{ title: "Home", tabBarIcon: tabIcon("home", "home-outline") }} />

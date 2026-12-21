@@ -13,11 +13,14 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <SessionProvider>
-        <StatusBar style="auto" />
+        <StatusBar style={palette.mode === "dark" ? "light" : "dark"} />
         <Stack
           screenOptions={{
             headerShown: false,
             contentStyle: { backgroundColor: palette.background },
+            headerStyle: { backgroundColor: palette.background },
+            headerTintColor: palette.primary,
+            headerTitleStyle: { color: palette.text, fontWeight: "700" },
           }}
         >
           <Stack.Screen name="(tabs)" options={{ title: "Chief" }} />

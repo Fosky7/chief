@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, LoadingState, SignInPrompt } from "@/components
 import { fetchBillById, fetchBillRaised, requireBackend } from "@/lib/backend";
 import { CONTENT_MAX_WIDTH, useLayout } from "@/lib/layout";
 import { useSession } from "@/lib/session";
-import { radius, spacing, usePalette } from "@/lib/theme";
+import { radius, spacing, useCategoryTint, usePalette } from "@/lib/theme";
 import { formatNaira, parseNairaAmount, progressPercent, type Bill } from "@/lib/types";
 
 /** Minimum donation the backend accepts, in naira. */
@@ -37,6 +37,7 @@ export default function BillDetailScreen() {
   const { session, loading: sessionLoading, accountsAvailable } = useSession();
 
   const [bill, setBill] = useState<Bill | null>(null);
+  const categoryTint = useCategoryTint(bill?.category ?? "");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -220,43 +221,74 @@ export default function BillDetailScreen() {
         ) : (
           <>
             <View style={styles.header}>
-              <Text style={[styles.category, { color: palette.muted }]}>{bill.category}</Text>
+              <View style={[styles.categoryPill, { backgroundColor: categoryTint.bg, borderColor: categoryTint.border }]}>
+                <Text style={[styles.category, { color: categoryTint.text }]} numberOfLines={1}>
+                  {bill.category}
+                </Text>
+              </View>
               <Text style={[styles.title, { color: palette.text }]}>{bill.title}</Text>
               {bill.billerName ? (
                 <Text style={[styles.biller, { color: palette.muted }]}>Biller: {bill.billerName}</Text>
               ) : null}
             </View>
 
-            <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                  shadowColor: palette.shadow,
+                },
+              ]}
+            >
               <Text style={[styles.amount, { color: palette.text }]}>{formatNaira(bill.amount)}</Text>
               <Text style={[styles.amountLabel, { color: palette.muted }]}>Amount requested</Text>
 
               <View style={[styles.track, { backgroundColor: palette.border }]}>
-                <View style={[styles.fillBar, { backgroundColor: palette.primary, width: `${pct}%` }]} />
+                <View style={[styles.fillBar, { backgroundColor: palette.accent, width: `${pct}%` }]} />
               </View>
 
               <View style={styles.progressRow}>
                 <Text style={[styles.raised, { color: palette.text }]}>{formatNaira(raised)} raised</Text>
                 <Text style={[styles.goal, { color: palette.muted }]}>of {formatNaira(goal)}</Text>
-                <Text style={[styles.pct, { color: palette.primary }]}>{pct}%</Text>
+                <Text style={[styles.pct, { color: palette.accent }]}>{pct}%</Text>
               </View>
               {remaining > 0 ? (
                 <Text style={[styles.remaining, { color: palette.muted }]}>
                   {formatNaira(remaining)} still needed
                 </Text>
               ) : (
-                <Text style={[styles.remaining, { color: palette.primary }]}>Goal reached</Text>
+                <Text style={[styles.remaining, { color: palette.accent }]}>Goal reached</Text>
               )}
             </View>
 
-            <View style={styles.section}>
+            <View
+              style={[
+                styles.panel,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                  shadowColor: palette.shadow,
+                },
+              ]}
+            >
               <Text style={[styles.sectionTitle, { color: palette.text }]}>Description</Text>
               <Text style={[styles.story, { color: palette.muted }]}>
                 {bill.story && bill.story.trim().length > 0 ? bill.story : "No description was provided for this bill."}
               </Text>
             </View>
 
-            <View style={styles.section}>
+            <View
+              style={[
+                styles.panel,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                  shadowColor: palette.shadow,
+                },
+              ]}
+            >
               <Text style={[styles.sectionTitle, { color: palette.text }]}>Donate</Text>
               {!accountsAvailable ? (
                 <Notice text="Accounts are not available right now. Please try again later." tone="error" />
@@ -310,20 +342,46 @@ const styles = StyleSheet.create({
   content: { padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
   column: { width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center" },
   header: { gap: spacing.xs },
-  category: { fontSize: 12, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.5 },
+  categoryPill: {
+    alignSelf: "flex-start",
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    maxWidth: "80%",
+  },
+  category: { fontSize: 12, fontWeight: "700", letterSpacing: 0.3 },
   title: { fontSize: 24, fontWeight: "700", lineHeight: 31 },
   biller: { fontSize: 14 },
-  card: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
-  amount: { fontSize: 26, fontWeight: "800" },
+  card: {
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
+  },
+  panel: {
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  amount: { fontSize: 28, fontWeight: "800" },
   amountLabel: { fontSize: 13 },
   track: { height: 10, borderRadius: 5, overflow: "hidden", marginTop: spacing.xs },
   fillBar: { height: 10, borderRadius: 5 },
   progressRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
   raised: { fontSize: 15, fontWeight: "700" },
   goal: { fontSize: 13, flex: 1 },
-  pct: { fontSize: 15, fontWeight: "700" },
+  pct: { fontSize: 15, fontWeight: "800" },
   remaining: { fontSize: 14 },
-  section: { gap: spacing.sm },
   sectionTitle: { fontSize: 18, fontWeight: "700" },
   story: { fontSize: 15, lineHeight: 22 },
 });

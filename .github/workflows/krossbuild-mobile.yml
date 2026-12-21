@@ -1,0 +1,152 @@
+name: Kross Mobile Cloud
+run-name: "Kross Mobile ${{ inputs.release_id }}"
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        required: true
+        type: string
+      config:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: kross-mobile-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.config).platforms }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-latest' || 'ubuntu-latest' }}
+    env:
+      KROSS_CONFIG: ${{ inputs.config }}
+      KROSS_BUILD_ID: ${{ matrix.platform == 'ios' && fromJSON(inputs.config).iosBuildId || fromJSON(inputs.config).androidBuildId }}
+      KROSS_PLATFORM: ${{ matrix.platform }}
+      KROSS_MODE: ${{ fromJSON(inputs.config).mode || 'release' }}
+      KROSS_APP_ROOT: .krossbuild/mobile
+      KROSS_SHOT_URL: ${{ matrix.platform == 'ios' && secrets.KROSS_MOBILE_SHOT_URL_IOS || secrets.KROSS_MOBILE_SHOT_URL_ANDROID }}
+      KROSS_SCREEN_URLS: ${{ matrix.platform == 'ios' && secrets.KROSS_MOBILE_SCREEN_URLS_IOS || secrets.KROSS_MOBILE_SCREEN_URLS_ANDROID }}
+      KROSS_SIM_URL: ${{ matrix.platform == 'ios' && secrets.KROSS_MOBILE_SIM_URL_IOS || '' }}
+      KROSS_CALLBACK_URL: ${{ fromJSON(inputs.config).callbackUrl }}
+      KROSS_CALLBACK_TOKEN: ${{ secrets.KROSS_MOBILE_CALLBACK_TOKEN }}
+      KROSS_UPLOAD_URL: ${{ matrix.platform == 'ios' && secrets.KROSS_MOBILE_UPLOAD_URL_IOS || secrets.KROSS_MOBILE_UPLOAD_URL_ANDROID }}
+      KROSS_OTA_UPLOAD_URL: ${{ matrix.platform == 'ios' && secrets.KROSS_MOBILE_OTA_UPLOAD_URL_IOS || secrets.KROSS_MOBILE_OTA_UPLOAD_URL_ANDROID }}
+      KROSS_KEY_UPLOAD_URL: ${{ secrets.KROSS_MOBILE_KEY_CALLBACK_URL }}
+      KROSS_ANDROID_KEYSTORE: ${{ secrets.KROSS_MOBILE_ANDROID_KEYSTORE }}
+      KROSS_ANDROID_STORE_PASSWORD: ${{ secrets.KROSS_MOBILE_ANDROID_STORE_PASSWORD }}
+      KROSS_ANDROID_KEY_PASSWORD: ${{ secrets.KROSS_MOBILE_ANDROID_KEY_PASSWORD }}
+      KROSS_MATCH_PASSWORD: ${{ secrets.KROSS_MOBILE_MATCH_PASSWORD }}
+      KROSS_MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.KROSS_MOBILE_MATCH_GIT_BASIC_AUTHORIZATION }}
+      KROSS_APPLE_P8: ${{ secrets.KROSS_MOBILE_APPLE_P8 }}
+      KROSS_GOOGLE_PLAY_JSON: ${{ secrets.KROSS_MOBILE_GOOGLE_PLAY_JSON }}
+      KROSS_SOURCE_URL: ${{ secrets.KROSS_MOBILE_SOURCE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the published website version
+        if: fromJSON(inputs.config).source == 'published'
+        run: node .krossbuild/mobile/use-published-source.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: env.KROSS_MODE == 'test' && matrix.platform == 'ios'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install local device screen checker
+        if: env.KROSS_MODE == 'test'
+        continue-on-error: true
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev -o /tmp/install-maestro.sh
+          bash /tmp/install-maestro.sh
+      - name: Build web application
+        run: |
+          set -eo pipefail
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm run build
+      - name: Prepare native project
+        run: |
+          set -eo pipefail
+          node .krossbuild/mobile/prepare-mobile.mjs dist --config-only
+          npm install --prefix .krossbuild/mobile
+          .krossbuild/mobile/node_modules/.bin/playwright install chromium
+          node .krossbuild/mobile/prepare-mobile.mjs dist
+      - name: Generate store screenshots
+        if: env.KROSS_MODE != 'test'
+        run: node .krossbuild/mobile/capture-store-screenshots.mjs
+      - name: Install Fastlane
+        if: env.KROSS_MODE != 'test'
+        run: gem install fastlane --no-document
+      - name: Restore or create Android upload key
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -eo pipefail
+          if [ -n "$KROSS_ANDROID_KEYSTORE" ]; then
+            printf '%s' "$KROSS_ANDROID_KEYSTORE" | base64 --decode > .krossbuild/mobile/upload.jks
+          else
+            keytool -genkeypair -v -keystore .krossbuild/mobile/upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000 -storepass "$KROSS_ANDROID_STORE_PASSWORD" -keypass "$KROSS_ANDROID_KEY_PASSWORD" -dname "CN=KrossBuild Mobile Upload, OU=Mobile, O=App Owner, L=Unknown, ST=Unknown, C=US"
+            node .krossbuild/mobile/report.mjs android-key
+          fi
+      - name: Build, sign and upload beta
+        if: env.KROSS_MODE != 'test'
+        working-directory: .krossbuild/mobile
+        run: fastlane mobile_beta
+      - name: Upload signed release and instant update
+        if: env.KROSS_MODE != 'test'
+        run: node .krossbuild/mobile/report.mjs success
+      # Test builds: an installable Android file, and the app started on a real emulator or simulator. Nothing goes to a store.
+      - name: Build the installable Android test file
+        if: env.KROSS_MODE == 'test' && matrix.platform == 'android'
+        working-directory: .krossbuild/mobile/android
+        run: |
+          set -eo pipefail
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/.krossbuild/mobile/upload.jks" \
+            -Pandroid.injected.signing.store.password="$KROSS_ANDROID_STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias=upload \
+            -Pandroid.injected.signing.key.password="$KROSS_ANDROID_KEY_PASSWORD"
+      - name: Deliver the Android test file
+        if: env.KROSS_MODE == 'test' && matrix.platform == 'android'
+        run: node .krossbuild/mobile/report.mjs test-file
+      - name: Allow the Android emulator to use hardware acceleration
+        if: env.KROSS_MODE == 'test' && matrix.platform == 'android'
+        continue-on-error: true
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the app on an Android emulator
+        if: env.KROSS_MODE == 'test' && matrix.platform == 'android'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: node .krossbuild/mobile/device-test.mjs
+      - name: Build for the iPhone simulator
+        if: env.KROSS_MODE == 'test' && matrix.platform == 'ios'
+        working-directory: .krossbuild/mobile/ios/App
+        run: |
+          set -eo pipefail
+          if [ -d App.xcworkspace ]; then TARGET=(-workspace App.xcworkspace); else TARGET=(-project App.xcodeproj); fi
+          xcodebuild "${TARGET[@]}" -scheme App -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ../build CODE_SIGNING_ALLOWED=NO build | tail -40
+      - name: Start the app on an iPhone simulator
+        if: env.KROSS_MODE == 'test' && matrix.platform == 'ios'
+        continue-on-error: true
+        run: node .krossbuild/mobile/device-test.mjs
+      - name: Report the simulator result
+        if: env.KROSS_MODE == 'test'
+        run: node .krossbuild/mobile/report.mjs test-done
+      - name: Report failure
+        if: failure()
+        run: node .krossbuild/mobile/report.mjs failure

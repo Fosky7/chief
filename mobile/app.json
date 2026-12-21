@@ -5,14 +5,33 @@
     "scheme": "chief",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
+    "primaryColor": "#5B21B6",
+    "backgroundColor": "#5B21B6",
+    "splash": {
+      "backgroundColor": "#5B21B6",
+      "resizeMode": "contain"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.krossbuild.appd928a1bbdf544cd79dd298697be512a2"
     },
     "android": {
-      "package": "com.krossbuild.appd928a1bbdf544cd79dd298697be512a2"
+      "package": "com.krossbuild.appd928a1bbdf544cd79dd298697be512a2",
+      "adaptiveIcon": {
+        "backgroundColor": "#3B0F7A"
+      }
     },
-    "plugins": ["expo-router", "expo-secure-store"]
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#5B21B6",
+          "resizeMode": "contain"
+        }
+      ]
+    ]
   }
 }

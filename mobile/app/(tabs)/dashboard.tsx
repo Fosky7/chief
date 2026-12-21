@@ -2,13 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { BillCard } from "@/components/BillCard";
-import { EmptyState, ErrorState, LoadingState, SignInPrompt } from "@/components/RequestState";
+import { ErrorState, LoadingState, SignInPrompt } from "@/components/RequestState";
+import { Card, InnerPanel, StatusBadge } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { fetchBillRaised, fetchMyBills } from "@/lib/backend";
 import { CONTENT_MAX_WIDTH, useLayout } from "@/lib/layout";
 import { useSession } from "@/lib/session";
 import { radius, spacing, usePalette } from "@/lib/theme";
-import type { Bill } from "@/lib/types";
+import { formatNaira, progressPercent, type Bill } from "@/lib/types";
 
 /** Load the signed-in user's own bills and attach each one's settled total. */
 async function loadMyBills(userId: string): Promise<Bill[]> {
@@ -69,32 +72,60 @@ export default function DashboardScreen() {
 
   const column = isTablet ? styles.column : null;
 
+  const totalRaised = bills.reduce((sum, bill) => sum + (bill.raised ?? 0), 0);
+  const totalGoal = bills.reduce(
+    (sum, bill) => sum + (bill.goalAmount > 0 ? bill.goalAmount : bill.amount),
+    0,
+  );
+  const overallPct = progressPercent(totalRaised, totalGoal);
+  const openCount = bills.filter((bill) => {
+    const key = (bill.status ?? "").toLowerCase();
+    return !key.includes("paid") && !key.includes("settled") && !key.includes("completed");
+  }).length;
+
   const header = (
     <View style={styles.header}>
-      <Text style={[styles.eyebrow, { color: palette.primary }]}>CHIEF</Text>
-      <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>Dashboard</Text>
-      <View style={[styles.rule, { backgroundColor: palette.accent }]} />
+      <View style={styles.heroRow}>
+        <View style={[styles.iconWell, { backgroundColor: palette.primary, shadowColor: palette.shadow }]}>
+          <Ionicons name="briefcase" size={24} color={palette.onPrimary} />
+        </View>
+        <View style={styles.heroText}>
+          <Text style={[styles.eyebrow, { color: palette.primary }]}>CHIEF</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>Dashboard</Text>
+        </View>
+      </View>
       <Text style={[styles.subtitle, { color: palette.muted }]}>
         Bills you have submitted and their progress.
       </Text>
       {userId && bills.length > 0 ? (
-        <View
-          style={[
-            styles.summary,
-            { backgroundColor: palette.surface, borderColor: palette.border, shadowColor: palette.shadow },
-          ]}
-        >
-          <Text style={[styles.summaryCount, { color: palette.primary }]}>{bills.length}</Text>
-          <Text style={[styles.summaryLabel, { color: palette.muted }]}>
-            {bills.length === 1 ? "bill submitted" : "bills submitted"}
-          </Text>
-        </View>
+        <Card style={styles.statsCard}>
+          <View style={styles.statsRow}>
+            <InnerPanel style={styles.statTile}>
+              <Text style={[styles.statValue, { color: palette.primary }]}>{bills.length}</Text>
+              <Text style={[styles.statLabel, { color: palette.muted }]}>
+                {bills.length === 1 ? "bill submitted" : "bills submitted"}
+              </Text>
+            </InnerPanel>
+            <InnerPanel style={styles.statTile}>
+              <Text style={[styles.statValue, { color: palette.text }]}>{formatNaira(totalRaised)}</Text>
+              <Text style={[styles.statLabel, { color: palette.muted }]}>raised in total</Text>
+            </InnerPanel>
+          </View>
+          <View style={styles.statsFoot}>
+            <StatusBadge status="open" label={`${openCount} still open`} />
+            <Text style={[styles.statPct, { color: palette.muted }]}>{overallPct}% funded</Text>
+          </View>
+        </Card>
       ) : null}
     </View>
   );
 
   const signedOutBody = !accountsAvailable ? (
-    <EmptyState icon="🔌" title="Accounts are not available right now" message="Please try again later." />
+    <EmptyState
+      icon="cloud-offline-outline"
+      title="Accounts are not available right now"
+      message="Please try again later."
+    />
   ) : sessionLoading ? (
     <LoadingState label="Checking your account…" />
   ) : (
@@ -130,9 +161,11 @@ export default function DashboardScreen() {
               <ErrorState message="Could not load your bills right now." onRetry={() => void load("initial")} />
             ) : (
               <EmptyState
-                icon="🧾"
+                icon="receipt-outline"
                 title="No bills yet"
-                message="Bills you submit will appear here. Use the Create tab to add one."
+                message="Bills you submit will appear here. Start by adding the first one."
+                actionLabel="Create a bill"
+                onAction={() => router.push("/(tabs)/create")}
               />
             )
           }
@@ -168,7 +201,25 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 2,
   },
-  summaryCount: { fontSize: 20, fontWeight: "800" },
-  summaryLabel: { fontSize: 14, fontWeight: "600" },
+  heroRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm + 4 },
+  iconWell: {
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
+  },
+  heroText: { flex: 1, gap: 2 },
+  statsCard: { gap: spacing.sm, marginTop: spacing.sm },
+  statsRow: { flexDirection: "row", gap: spacing.sm },
+  statTile: { flex: 1, gap: 2 },
+  statValue: { fontSize: 20, fontWeight: "800", letterSpacing: -0.2 },
+  statLabel: { fontSize: 12.5, fontWeight: "600" },
+  statsFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  statPct: { fontSize: 13, fontWeight: "700" },
   gap: { height: spacing.md },
 });

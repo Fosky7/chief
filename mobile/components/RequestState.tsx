@@ -1,4 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { tapFeedback } from "@/lib/device/haptics";
 import { radius, spacing, usePalette } from "@/lib/theme";
 
 /** Shown while a screen is fetching its data. */
@@ -23,12 +25,24 @@ export function EmptyState({
   icon?: string;
 }) {
   const palette = usePalette();
+  const glyph = icon && icon.length <= 2 && /[^\w\s]/.test(icon) ? icon : null;
   return (
-    <View style={[styles.emptyCard, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-      <View style={[styles.iconWell, { backgroundColor: palette.background, borderColor: palette.border }]}>
-        <Text style={[styles.iconGlyph, { color: palette.primary }]}>{icon}</Text>
+    <View
+      style={[
+        styles.emptyCard,
+        { backgroundColor: palette.background, borderColor: palette.border, shadowColor: palette.shadow },
+      ]}
+    >
+      <View style={[styles.iconWell, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+        {glyph ? (
+          <Text style={[styles.iconGlyph, { color: palette.primary }]}>{glyph}</Text>
+        ) : (
+          <Ionicons name="sparkles-outline" size={26} color={palette.primary} />
+        )}
       </View>
-      <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
+      <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
+        {title}
+      </Text>
       {message ? <Text style={[styles.label, { color: palette.muted }]}>{message}</Text> : null}
     </View>
   );
@@ -38,17 +52,35 @@ export function EmptyState({
 export function ErrorState({ message, onRetry }: { message?: string; onRetry?: () => void }) {
   const palette = usePalette();
   return (
-    <View accessibilityRole="alert" style={[styles.box, { borderColor: palette.danger, backgroundColor: palette.surface }]}>
-      <Text style={[styles.title, { color: palette.danger }]}>{message ?? "Something went wrong."}</Text>
-      <Text style={[styles.label, { color: palette.muted }]}>Please try again.</Text>
+    <View
+      accessibilityRole="alert"
+      style={[
+        styles.box,
+        { borderColor: palette.danger, backgroundColor: palette.background, shadowColor: palette.shadow },
+      ]}
+    >
+      <View style={[styles.iconWell, styles.iconWellSmall, { backgroundColor: "#FDECE6", borderColor: "#F8CFC0" }]}>
+        <Ionicons name="cloud-offline-outline" size={24} color={palette.danger} />
+      </View>
+      <Text accessibilityRole="header" style={[styles.title, { color: palette.danger }]}>
+        {message ?? "Something went wrong."}
+      </Text>
+      <Text style={[styles.label, { color: palette.muted }]}>Check your connection and try again.</Text>
       {onRetry ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Try again"
-          onPress={onRetry}
-          style={[styles.retry, { borderColor: palette.border, backgroundColor: palette.background }]}
+          onPress={() => {
+            tapFeedback();
+            onRetry();
+          }}
+          style={({ pressed }) => [
+            styles.retry,
+            { borderColor: palette.primary, backgroundColor: palette.primary },
+            pressed && styles.retryPressed,
+          ]}
         >
-          <Text style={[styles.retryLabel, { color: palette.text }]}>Try again</Text>
+          <Text style={[styles.retryLabel, { color: palette.onPrimary }]}>Try again</Text>
         </Pressable>
       ) : null}
     </View>
@@ -56,17 +88,42 @@ export function ErrorState({ message, onRetry }: { message?: string; onRetry?: (
 }
 
 /** Shown on screens that need an account when nobody is signed in. */
-export function SignInPrompt({ message, actionLabel = "Sign in", onSignIn }: { message: string; actionLabel?: string; onSignIn: () => void }) {
+export function SignInPrompt({
+  message,
+  actionLabel = "Sign in",
+  onSignIn,
+}: {
+  message: string;
+  actionLabel?: string;
+  onSignIn: () => void;
+}) {
   const palette = usePalette();
   return (
-    <View style={[styles.box, { borderColor: palette.border, backgroundColor: palette.surface }]}>
-      <Text style={[styles.title, { color: palette.text }]}>Sign in to continue</Text>
+    <View
+      style={[
+        styles.box,
+        { borderColor: palette.border, backgroundColor: palette.background, shadowColor: palette.shadow },
+      ]}
+    >
+      <View style={[styles.iconWell, styles.iconWellSmall, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+        <Ionicons name="person-circle-outline" size={26} color={palette.primary} />
+      </View>
+      <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
+        Sign in to continue
+      </Text>
       <Text style={[styles.label, { color: palette.muted }]}>{message}</Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={actionLabel}
-        onPress={onSignIn}
-        style={[styles.retry, { borderColor: palette.primary, backgroundColor: palette.primary }]}
+        onPress={() => {
+          tapFeedback();
+          onSignIn();
+        }}
+        style={({ pressed }) => [
+          styles.retry,
+          { borderColor: palette.primary, backgroundColor: palette.primary },
+          pressed && styles.retryPressed,
+        ]}
       >
         <Text style={[styles.retryLabel, { color: palette.onPrimary }]}>{actionLabel}</Text>
       </Pressable>
@@ -83,21 +140,45 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     alignItems: "center",
     gap: spacing.sm,
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
   },
   iconWell: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: spacing.xs,
   },
+  iconWellSmall: { width: 52, height: 52, borderRadius: 26 },
   selfCenter: { alignSelf: "center" },
-  iconGlyph: { fontSize: 24, fontWeight: "800" },
-  box: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm, alignItems: "stretch" },
-  title: { fontSize: 16, fontWeight: "700", textAlign: "center" },
+  iconGlyph: { fontSize: 26, fontWeight: "800" },
+  box: {
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    alignItems: "stretch",
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2,
+  },
+  title: { fontSize: 17, fontWeight: "800", textAlign: "center" },
   label: { fontSize: 14, lineHeight: 20, textAlign: "center" },
-  retry: { minHeight: 48, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.lg, marginTop: spacing.xs },
-  retryLabel: { fontSize: 15, fontWeight: "700" },
+  retry: {
+    minHeight: 50,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.lg,
+    marginTop: spacing.xs,
+  },
+  retryPressed: { opacity: 0.9, transform: [{ scale: 0.985 }] },
+  retryLabel: { fontSize: 15, fontWeight: "700", letterSpacing: 0.2 },
 });

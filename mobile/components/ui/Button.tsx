@@ -5,7 +5,7 @@ import { radius, spacing, usePalette } from "@/lib/theme";
 interface Props {
   label: string;
   onPress: () => void;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "ghost";
   busy?: boolean;
   disabled?: boolean;
 }
@@ -13,7 +13,9 @@ interface Props {
 export function Button({ label, onPress, variant = "primary", busy = false, disabled = false }: Props) {
   const palette = usePalette();
   const primary = variant === "primary";
+  const ghost = variant === "ghost";
   const inactive = busy || disabled;
+  const textColor = primary ? palette.onPrimary : ghost ? palette.primary : palette.text;
   return (
     <Pressable
       accessibilityRole="button"
@@ -22,21 +24,31 @@ export function Button({ label, onPress, variant = "primary", busy = false, disa
       onPress={() => { tapFeedback(); onPress(); }}
       style={({ pressed }) => [
         styles.base,
-        primary ? styles.primary : null,
-        { backgroundColor: primary ? palette.primary : palette.surface, borderColor: primary ? palette.primary : palette.border },
-        pressed && styles.pressed,
+        primary ? [styles.primary, { shadowColor: palette.shadow ?? "#4C1D95" }] : null,
+        {
+          backgroundColor: primary ? palette.primary : ghost ? "transparent" : palette.surface,
+          borderColor: primary ? palette.primary : ghost ? "transparent" : palette.border,
+        },
+        pressed ? (primary ? styles.pressed : styles.pressedSoft) : null,
         inactive && styles.dimmed,
       ]}
     >
       {busy
-        ? <ActivityIndicator color={primary ? palette.onPrimary : palette.text} />
-        : <Text style={[styles.label, { color: primary ? palette.onPrimary : palette.text }]}>{label}</Text>}
+        ? <ActivityIndicator color={textColor} />
+        : <Text style={[styles.label, { color: textColor }]}>{label}</Text>}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  base: { minHeight: 52, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.lg },
+  base: {
+    minHeight: 52,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.lg,
+  },
   primary: {
     shadowColor: "#4C1D95",
     shadowOpacity: 0.28,
@@ -44,7 +56,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
-  pressed: { opacity: 0.9, transform: [{ scale: 0.99 }] },
+  pressed: { opacity: 0.94, transform: [{ scale: 0.98 }] },
+  pressedSoft: { opacity: 0.86, transform: [{ scale: 0.99 }] },
   dimmed: { opacity: 0.6 },
   label: { fontSize: 16, fontWeight: "700", letterSpacing: 0.2 },
 });

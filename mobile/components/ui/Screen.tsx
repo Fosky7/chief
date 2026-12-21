@@ -23,6 +23,6 @@ export function Screen({ children, scroll = true, wide = false }: { children: Re
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  content: { padding: spacing.md, gap: spacing.md },
+  content: { padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
   column: { width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center" },
 });

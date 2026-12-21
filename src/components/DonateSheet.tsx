@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Heart, Loader2 } from "lucide-react";
 import { formatNaira, parseNairaInput, sanitizeNairaInput } from "@/lib/currency";
+import { PAYMENTS_NOT_CONFIGURED_MESSAGE, PaymentError } from "@/services/payments";
 
 export const PRESET_AMOUNTS = [1000, 5000, 10000] as const;
 export const MIN_DONATION = 100;
@@ -86,7 +87,15 @@ export function DonateSheet({
     try {
       await onPay(amount);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not start payment. Please try again.");
+      // Missing or invalid Paystack key: say so plainly instead of failing silently.
+      const notConfigured =
+        (e instanceof PaymentError && e.code === "not_configured") ||
+        (e instanceof Error && /not\s+configured/i.test(e.message));
+      if (notConfigured) {
+        setError(PAYMENTS_NOT_CONFIGURED_MESSAGE);
+      } else {
+        setError(e instanceof Error ? e.message : "Could not start payment. Please try again.");
+      }
     } finally {
       setBusy(false);
     }

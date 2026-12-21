@@ -1,13 +1,24 @@
-// Paystack webhook: verifies the HMAC signature and marks donations as paid.
-// Idempotent: a donation is only credited once even if Paystack retries.
+// Paystack webhook: verifies the HMAC-SHA512 signature and credits the bill.
+// Backup path so a payment still counts if the donor closes the browser.
+// Idempotent: crediting goes through the credit_donation RPC, which flips the
+// donation row verified=false -> true exactly once.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
-const headers = { "Content-Type": "application/json" };
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "x-paystack-signature, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
 
 function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
 }
+
+type Row = Record<string, unknown>;
+type Admin = ReturnType<typeof createClient>;
 
 async function hmacSha512Hex(secret: string, payload: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -31,12 +42,28 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-Deno.serve(async (req) => {
-  // CORS preflight — required for browser calls.
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
+async function creditDonation(
+  admin: Admin,
+  params: {
+    reference: string;
+    billId: string;
+    amountMinor: number;
+    currency: string;
+    donorId: string | null;
+  },
+): Promise<{ credited: boolean } | null> {
+  const { data, error } = await admin.rpc("credit_donation", { p_reference: params.reference,
+    p_bill_id: params.billId,
+    p_amount_minor: params.amountMinor,
+    p_currency: params.currency,
+    p_donor_id: params.donorId, headers: corsHeaders });
+  if (error) return null;
+  const row = (data ?? {}) as Row;
+  return { credited: row.credited === true };
+}
 
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const secret = Deno.env.get("PAYSTACK_SECRET_KEY");
@@ -44,58 +71,77 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
   const raw = await req.text();
-  const signature = req.headers.get("x-paystack-signature") ?? "";
-  if (!signature) return json({ error: "Invalid signature" }, 401);
+  const signature = (req.headers.get("x-paystack-signature") ?? "").toLowerCase();
   if (!secret || !supabaseUrl || !serviceKey) return json({ error: "Server not configured" }, 500);
+  if (!signature) return json({ error: "Invalid signature" }, 401);
 
   const expected = await hmacSha512Hex(secret, raw);
-  if (!safeEqual(expected, signature.toLowerCase())) return json({ error: "Invalid signature" }, 401);
+  if (!safeEqual(expected, signature)) return json({ error: "Invalid signature" }, 401);
 
-  let event: { event?: string; data?: { reference?: string; amount?: number; status?: string } };
+  let event: { event?: string; data?: Row };
   try {
-    event = JSON.parse(raw);
+    event = JSON.parse(raw) as { event?: string; data?: Row };
   } catch {
     return json({ error: "Invalid payload" }, 400);
   }
 
-  // Only successful charges change state; acknowledge everything else.
-  if (event.event !== "charge.success" || !event.data?.reference) return json({ received: true });
-
   const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
-  const reference = event.data.reference;
 
-  const { data: donation } = await admin
+  const eventName = String(event.event ?? "");
+  const data = (event.data ?? {}) as Row;
+  const reference = String(data.reference ?? "");
+
+  // Acknowledge everything we do not act on so Paystack stops retrying.
+  if (!reference) return json({ received: true });
+
+  const { data: donationRow } = await admin
     .from("donations")
-    .select("id, bill_id, amount, status")
+    .select("*")
     .eq("paystack_reference", reference)
     .maybeSingle();
-  if (!donation) return json({ received: true, note: "unknown reference" });
+  if (!donationRow) return json({ received: true, note: "unknown reference" });
 
-  // Guard against amount tampering: Paystack amount is in kobo.
-  const paidNaira = Math.round(Number(event.data.amount ?? 0) / 100);
-  if (paidNaira < Number(donation.amount)) {
-    await admin.from("donations").update({ status: "failed" }).eq("id", donation.id).eq("status", "pending");
+  const donation = donationRow as Row;
+  const donationId = String(donation.id ?? "");
+  const billId = String(donation.bill_id ?? "");
+  const donorId = typeof donation.donor_id === "string" ? donation.donor_id : null;
+  const expectedMinor = Number(donation.amount_minor ?? 0) || Math.round(Number(donation.amount ?? 0) * 100);
+  const expectedCurrency = String(donation.currency ?? "NGN").toUpperCase();
+
+  if (eventName === "charge.failed") {
+    await admin
+      .from("donations")
+      .update({ status: "failed", payment_status: "failed" })
+      .eq("id", donationId)
+      .eq("verified", false);
+    return json({ received: true, note: "charge failed recorded" });
+  }
+
+  if (eventName !== "charge.success") return json({ received: true });
+
+  // Already verified (webhook retry, or the return-URL verify won the race).
+  if (donation.verified === true) return json({ received: true, note: "already verified" });
+
+  const paidMinor = Math.round(Number(data.amount ?? 0));
+  const paidCurrency = String(data.currency ?? expectedCurrency).toUpperCase();
+
+  if (!Number.isFinite(paidMinor) || paidMinor < expectedMinor || paidCurrency !== expectedCurrency) {
+    await admin
+      .from("donations")
+      .update({ status: "failed", payment_status: "failed" })
+      .eq("id", donationId)
+      .eq("verified", false);
     return json({ received: true, note: "amount mismatch" });
   }
 
-  // Conditional update makes this idempotent across retries.
-  const { data: updated } = await admin
-    .from("donations")
-    .update({ status: "success", paid_at: new Date().toISOString() })
-    .eq("id", donation.id)
-    .neq("status", "success")
-    .select("id");
+  const outcome = await creditDonation(admin, {
+    reference,
+    billId,
+    amountMinor: paidMinor,
+    currency: paidCurrency,
+    donorId,
+  });
 
-  if (updated && updated.length > 0) {
-    // Recompute raised total from successful donations (robust against double counting).
-    const { data: rows } = await admin
-      .from("donations")
-      .select("amount")
-      .eq("bill_id", donation.bill_id)
-      .eq("status", "success");
-    const total = (rows ?? []).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
-    await admin.from("bills").update({ amount_raised: total }).eq("id", donation.bill_id);
-  }
-
-  return json({ received: true });
+  if (!outcome) return json({ received: true, credited: false, note: "credit failed" });
+  return json({ received: true, credited: outcome.credited });
 });

@@ -3,8 +3,16 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { formatNaira, fundedPercent } from "@/lib/currency";
 import { CategoryBadge, GlowBackdrop, GradientButton, ProgressBar } from "@/components/ui/brand";
+import { DonateSheet } from "@/components/DonateSheet";
 import { useBillRealtime, type BillDetail } from "@/hooks/useBillRealtime";
 import { isSampleBillId, normalizeSampleBillId } from "@/lib/sampleBills";
+import {
+  PaymentError,
+  readCheckoutReturn,
+  startCheckout,
+  validateDonationAmount,
+  verifyPaystackPayment,
+} from "@/services/payments";
 
 export const Route = createFileRoute("/bills/$id")({
   head: () => ({ meta: [{ title: "Bill details — Chief" }] }),
@@ -63,12 +71,186 @@ function BillPage() {
   return <BillView bill={bill} live={live} />;
 }
 
+/* ------------------------------------------------------------------ */
+/* Paystack return state                                               */
+/* ------------------------------------------------------------------ */
+
+type PaymentNoticeStatus = "verifying" | "success" | "cancelled" | "failed" | "pending";
+
+type PaymentNotice = {
+  status: PaymentNoticeStatus;
+  message: string;
+  detail: string | null;
+};
+
+const NOTICE_STYLES: Record<
+  PaymentNoticeStatus,
+  { tone: string; icon: string; role: "status" | "alert"; testId: string }
+> = {
+  verifying: {
+    tone: "border-primary/30 bg-primary/10 text-foreground",
+    icon: "⏳",
+    role: "status",
+    testId: "payment-verifying",
+  },
+  success: {
+    tone: "border-success/40 bg-success/10 text-success",
+    icon: "✓",
+    role: "status",
+    testId: "payment-success",
+  },
+  cancelled: {
+    tone: "border-brand-saffron/40 bg-brand-saffron/15 text-foreground",
+    icon: "✕",
+    role: "status",
+    testId: "payment-cancelled",
+  },
+  failed: {
+    tone: "border-destructive/40 bg-destructive/10 text-destructive",
+    icon: "!",
+    role: "alert",
+    testId: "payment-failed",
+  },
+  pending: {
+    tone: "border-brand-saffron/40 bg-brand-saffron/15 text-foreground",
+    icon: "⏳",
+    role: "status",
+    testId: "payment-pending",
+  },
+};
+
+function PaymentNoticeBanner({ notice }: { notice: PaymentNotice }) {
+  const spec = NOTICE_STYLES[notice.status];
+  return (
+    <div
+      role={spec.role}
+      data-testid={spec.testId}
+      className={`mt-4 flex items-start gap-3 rounded-2xl border px-5 py-4 ${spec.tone}`}
+    >
+      <span aria-hidden="true" className="mt-0.5 text-lg">
+        {spec.icon}
+      </span>
+      <div>
+        <p className="font-semibold">{notice.message}</p>
+        {notice.detail ? <p className="text-sm text-muted-foreground">{notice.detail}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Turns the Paystack return reference into a user-facing state. The bill is
+ * only credited by the server (`paystack-verify` / webhook); this component
+ * never adds anything locally, it only relays the verified outcome.
+ */
+function noticeFromResult(result: Awaited<ReturnType<typeof verifyPaystackPayment>>): PaymentNotice {
+  if (result.status === "success") {
+    return {
+      status: "success",
+      message: "Payment successful",
+      detail: result.alreadyVerified
+        ? "This donation was already recorded — your payment is confirmed."
+        : "Thank you! Your donation has been added to this bill.",
+    };
+  }
+  if (result.status === "cancelled") {
+    return {
+      status: "cancelled",
+      message: "Payment cancelled",
+      detail: "No charge was made and this bill's total is unchanged.",
+    };
+  }
+  if (result.status === "failed") {
+    return {
+      status: "failed",
+      message: result.message || "Payment failed",
+      detail: "Nothing was added to this bill.",
+    };
+  }
+  return {
+    status: "pending",
+    message: "Payment pending",
+    detail: "Paystack hasn't confirmed this payment yet. This page will update when it does.",
+  };
+}
+
 function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
+  const navigate = useNavigate();
   const [donateOpen, setDonateOpen] = useState(false);
-  const pct = fundedPercent(bill.raised, bill.goal);
-  const remaining = Math.max(bill.goal - bill.raised, 0);
+  const [notice, setNotice] = useState<PaymentNotice | null>(null);
+  const [raisedOverride, setRaisedOverride] = useState<number | null>(null);
+  const handledReference = useRef<string | null>(null);
+
+  // A new bill id should not keep a previous bill's optimistic total.
+  useEffect(() => {
+    setRaisedOverride(null);
+  }, [bill.id]);
+
+  // Returning from Paystack checkout: verify the reference server-side.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const reference = readCheckoutReturn(window.location.search);
+    if (!reference) return;
+    if (handledReference.current === reference) return;
+    handledReference.current = reference;
+
+    let active = true;
+    setNotice({ status: "verifying", message: "Verifying your payment…", detail: null });
+
+    (async () => {
+      try {
+        const result = await verifyPaystackPayment(reference);
+        if (!active) return;
+        setNotice(noticeFromResult(result));
+        if (result.status === "success" && result.bill && Number.isFinite(result.bill.raisedAmount)) {
+          const verifiedTotal = result.bill.raisedAmount;
+          setRaisedOverride((prev) => (prev === null ? verifiedTotal : Math.max(prev, verifiedTotal)));
+        }
+      } catch (e) {
+        if (!active) return;
+        const message =
+          e instanceof PaymentError
+            ? e.message
+            : e instanceof Error && e.message.trim()
+              ? e.message
+              : "We couldn't verify this payment with Paystack.";
+        setNotice({
+          status: "failed",
+          message,
+          detail: "Nothing was added to this bill.",
+        });
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const raised = raisedOverride !== null ? Math.max(bill.raised, raisedOverride) : bill.raised;
+  const pct = fundedPercent(raised, bill.goal);
+  const remaining = Math.max(bill.goal - raised, 0);
   const pending = bill.status === "pending";
   const canDonate = bill.status === "approved" && remaining > 0;
+
+  async function handlePay(amount: number) {
+    const invalid = validateDonationAmount(amount, remaining);
+    if (invalid) throw new Error(invalid);
+
+    const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+    if (!data?.session) {
+      setDonateOpen(false);
+      await navigate({ to: "/auth" });
+      return;
+    }
+
+    const callbackUrl =
+      typeof window !== "undefined" ? `${window.location.origin}/bills/${bill.id}` : undefined;
+
+    // Creates the pending donation and returns Paystack's hosted checkout URL;
+    // startCheckout sends the browser there. Nothing is credited here.
+    await startCheckout({ billId: bill.id, amount, callbackUrl });
+  }
 
   return (
     <div className="relative isolate">
@@ -95,6 +277,8 @@ function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
             </div>
           </div>
         )}
+
+        {notice && <PaymentNoticeBanner notice={notice} />}
 
         <div className="mt-6 grid gap-8 lg:grid-cols-[1.4fr_1fr]">
           <article className="animate-fade-up">
@@ -152,10 +336,10 @@ function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
                 )}
               </div>
               <p className="mt-4 text-sm" data-testid="bill-progress-text">
-                <span className="font-display text-3xl font-semibold text-foreground">{formatNaira(bill.raised)}</span>
+                <span className="font-display text-3xl font-semibold text-foreground">{formatNaira(raised)}</span>
                 <span className="text-muted-foreground"> raised of {formatNaira(bill.goal)}</span>
               </p>
-              <ProgressBar value={bill.raised} goal={bill.goal} className="mt-4" label={`${bill.title} funding progress`} />
+              <ProgressBar value={raised} goal={bill.goal} className="mt-4" label={`${bill.title} funding progress`} />
               <div className="mt-3 flex justify-between text-sm text-muted-foreground">
                 <span>{pct}% funded</span>
                 <span>{formatNaira(remaining)} to go</span>
@@ -192,120 +376,13 @@ function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
         </div>
       </div>
 
-      {donateOpen && <DonateDialog bill={bill} remaining={remaining} onClose={() => setDonateOpen(false)} />}
-    </div>
-  );
-}
-
-const presets = [1000, 2000, 5000, 10000, 20000];
-
-function DonateDialog({ bill, remaining, onClose }: { bill: BillDetail; remaining: number; onClose: () => void }) {
-  const navigate = useNavigate();
-  const [amount, setAmount] = useState<number>(5000);
-  const [custom, setCustom] = useState("");
-  const [note, setNote] = useState<string | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    dialogRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const chosen = custom ? Number(custom) : amount;
-  const valid = Number.isFinite(chosen) && chosen >= 100 && chosen <= Math.max(remaining, 100);
-
-  async function proceed() {
-    if (!valid) return;
-    const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
-    if (!data.user) {
-      await navigate({ to: "/auth" });
-      return;
-    }
-    setNote(`You're giving ${formatNaira(chosen)} to "${bill.title}". Secure checkout opens next.`);
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 backdrop-blur-sm sm:items-center" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="donate-title"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        className="animate-fade-up w-full max-w-md rounded-3xl bg-card p-6 shadow-elegant outline-none"
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 id="donate-title" className="font-display text-2xl font-semibold">
-              Choose an amount
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">{formatNaira(remaining)} still needed</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded-full p-2 text-muted-foreground transition hover:bg-muted"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="mt-6 grid grid-cols-3 gap-2" role="group" aria-label="Preset amounts">
-          {presets.map((p) => {
-            const selected = !custom && amount === p;
-            return (
-              <button
-                key={p}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => {
-                  setAmount(p);
-                  setCustom("");
-                }}
-                className={`rounded-xl border px-3 py-3 text-sm font-semibold transition ${
-                  selected ? "border-primary bg-primary/10 text-primary" : "border-input hover:border-primary/50"
-                }`}
-              >
-                {formatNaira(p)}
-              </button>
-            );
-          })}
-        </div>
-
-        <label className="mt-4 block text-sm font-semibold">
-          Custom amount (₦)
-          <input
-            type="number"
-            inputMode="numeric"
-            min={100}
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            placeholder="e.g. 7500"
-            className="mt-1.5 w-full rounded-xl border border-input bg-background/80 px-4 py-3 outline-none focus:border-primary focus:ring-4 focus:ring-primary/20"
-          />
-        </label>
-        {!valid && (
-          <p className="mt-2 text-xs text-destructive">Enter between ₦100 and {formatNaira(Math.max(remaining, 100))}.</p>
-        )}
-
-        <button
-          type="button"
-          disabled={!valid}
-          onClick={() => void proceed()}
-          className="bg-brand-gradient mt-6 w-full rounded-full px-6 py-3.5 font-semibold text-primary-foreground transition hover:brightness-110 disabled:opacity-50"
-        >
-          Continue to Paystack · {valid ? formatNaira(chosen) : "—"}
-        </button>
-        {note && (
-          <p role="status" className="mt-3 rounded-xl bg-success/10 px-4 py-3 text-sm text-success">
-            {note}
-          </p>
-        )}
-      </div>
+      <DonateSheet
+        open={donateOpen}
+        onClose={() => setDonateOpen(false)}
+        billTitle={bill.title}
+        remaining={remaining}
+        onPay={handlePay}
+      />
     </div>
   );
 }

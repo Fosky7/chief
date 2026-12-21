@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Chief",
+    "slug": "chief",
+    "scheme": "chief",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.krossbuild.appd928a1bbdf544cd79dd298697be512a2"
+    },
+    "android": {
+      "package": "com.krossbuild.appd928a1bbdf544cd79dd298697be512a2"
+    },
+    "plugins": ["expo-router", "expo-secure-store"]
+  }
+}

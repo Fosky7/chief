@@ -16,9 +16,17 @@
  * edge functions.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { nairaToKobo } from "@/lib/currency";
 
 /** Smallest donation accepted, in naira. */
 export const MIN_DONATION_NAIRA = 100;
+
+/** Shown whenever the server reports a missing/invalid Paystack key. */
+export const PAYMENTS_NOT_CONFIGURED_MESSAGE =
+  "Payments are not configured. Please try again later.";
+
+/** Default charge currency when a bill does not specify one. */
+export const DEFAULT_PAYMENT_CURRENCY = "NGN";
 
 export type DonationStatus = "pending" | "success" | "failed" | "abandoned";
 
@@ -32,8 +40,10 @@ export type CheckoutSession = {
 
 export type StartCheckoutInput = {
   billId: string;
-  /** Amount in whole naira. Converted to kobo by the edge function. */
+  /** Amount in whole naira. Converted to minor units by the edge function. */
   amount: number;
+  /** ISO currency code for the charge. Defaults to NGN. */
+  currency?: string;
   /** Where Paystack should send the donor afterwards. Defaults to the current page. */
   callbackUrl?: string;
 };
@@ -46,14 +56,57 @@ export type DonationRecord = {
   reference: string;
 };
 
+export type PaymentErrorCode =
+  | "invalid_amount"
+  | "not_signed_in"
+  | "not_configured"
+  | "initialize_failed"
+  | "verify_failed";
+
 export class PaymentError extends Error {
   constructor(
     message: string,
-    public readonly code: "invalid_amount" | "not_signed_in" | "initialize_failed" | "verify_failed",
+    public readonly code: PaymentErrorCode,
   ) {
     super(message);
     this.name = "PaymentError";
   }
+}
+
+type FunctionFailure = { message: string; code: string | null; status: number | null };
+
+/**
+ * Reads the JSON body of a failed edge-function call so a configuration
+ * problem (missing/invalid Paystack key) can be told apart from a normal
+ * payment failure.
+ */
+async function readFunctionFailure(error: unknown, fallback: string): Promise<FunctionFailure> {
+  const err = error as { message?: string; context?: Response } | null;
+  let message = err?.message?.trim() || fallback;
+  let code: string | null = null;
+  let status: number | null = null;
+  const response = err?.context;
+  if (response && typeof response.status === "number") {
+    status = response.status;
+    try {
+      const body = (await response.clone().json()) as Record<string, unknown> | null;
+      if (body) {
+        if (typeof body.error === "string" && body.error.trim()) message = body.error.trim();
+        if (typeof body.code === "string") code = body.code;
+      }
+    } catch {
+      /* body was not JSON — keep the transport message */
+    }
+  }
+  return { message, code, status };
+}
+
+function isNotConfigured(failure: FunctionFailure): boolean {
+  return (
+    failure.code === "not_configured" ||
+    failure.status === 503 ||
+    /not\s+configured/i.test(failure.message)
+  );
 }
 
 type Row = Record<string, unknown>;
@@ -106,13 +159,27 @@ export async function initializeCheckout(input: StartCheckoutInput): Promise<Che
 
   const callbackUrl =
     input.callbackUrl ?? (typeof window !== "undefined" ? window.location.href.split("?")[0] : undefined);
+  // Minor units (kobo/cents) are what Paystack charges; the shared helper
+  // rounds a whole-naira amount the same way the UI formats it.
+  const amountMinor = nairaToKobo(input.amount);
+  const currency = (input.currency ?? DEFAULT_PAYMENT_CURRENCY).toUpperCase();
 
   const { data, error } = await supabase.functions.invoke("paystack-initialize", {
-    body: { bill_id: input.billId, amount: input.amount, callback_url: callbackUrl },
+    body: {
+      bill_id: input.billId,
+      amount: input.amount,
+      amount_minor: amountMinor,
+      currency,
+      callback_url: callbackUrl,
+    },
   });
 
   if (error) {
-    throw new PaymentError(error.message || "Could not start checkout.", "initialize_failed");
+    const failure = await readFunctionFailure(error, "Could not start checkout.");
+    if (isNotConfigured(failure)) {
+      throw new PaymentError(PAYMENTS_NOT_CONFIGURED_MESSAGE, "not_configured");
+    }
+    throw new PaymentError(failure.message, "initialize_failed");
   }
 
   const payload = (data ?? {}) as Row;
@@ -200,6 +267,87 @@ export async function verifyDonation(
     if (i < attempts - 1) await new Promise((r) => setTimeout(r, intervalMs));
   }
   return last;
+}
+
+export type PaymentOutcomeStatus = "success" | "cancelled" | "failed" | "pending";
+
+export type VerifyPaymentResult = {
+  status: PaymentOutcomeStatus;
+  /** True only when the backend confirmed the charge with Paystack. */
+  verified: boolean;
+  /** True when this call did not credit again (already verified earlier). */
+  alreadyVerified: boolean;
+  reference: string;
+  donationId: string | null;
+  amountMinor: number | null;
+  currency: string | null;
+  /** Ready-to-show message: "Payment successful" / "Payment cancelled" / etc. */
+  message: string;
+  bill: { raisedAmount: number; goalAmount: number } | null;
+};
+
+function normaliseOutcome(value: unknown, verified: boolean): PaymentOutcomeStatus {
+  const s = String(value ?? "").toLowerCase();
+  if (verified || s === "success" || s === "paid" || s === "completed") return "success";
+  if (s === "cancelled" || s === "canceled" || s === "abandoned") return "cancelled";
+  if (s === "failed" || s === "reversed") return "failed";
+  return "pending";
+}
+
+/**
+ * Asks the `paystack-verify` edge function to confirm a reference with
+ * Paystack. The secret key stays server-side; the browser only learns the
+ * outcome. Throws a PaymentError when verification could not run at all.
+ */
+export async function verifyPaystackPayment(reference: string): Promise<VerifyPaymentResult> {
+  const ref = reference.trim();
+  if (!ref) throw new PaymentError("Missing payment reference.", "verify_failed");
+
+  const { data, error } = await supabase.functions.invoke("paystack-verify", {
+    body: { reference: ref },
+  });
+
+  if (error) {
+    const failure = await readFunctionFailure(error, "Could not verify this payment.");
+    if (isNotConfigured(failure)) {
+      throw new PaymentError(PAYMENTS_NOT_CONFIGURED_MESSAGE, "not_configured");
+    }
+    throw new PaymentError(failure.message, "verify_failed");
+  }
+
+  const payload = (data ?? {}) as Row;
+  const verified = payload.verified === true;
+  const status = normaliseOutcome(payload.status, verified);
+  const billRow = (payload.bill && typeof payload.bill === "object" ? payload.bill : null) as Row | null;
+
+  return {
+    status,
+    verified,
+    alreadyVerified: payload.alreadyVerified === true,
+    reference: String(payload.reference ?? ref),
+    donationId: payload.donationId ? String(payload.donationId) : null,
+    amountMinor:
+      payload.amountMinor !== undefined && payload.amountMinor !== null && Number.isFinite(Number(payload.amountMinor))
+        ? Number(payload.amountMinor)
+        : null,
+    currency: typeof payload.currency === "string" ? payload.currency.toUpperCase() : null,
+    message:
+      typeof payload.message === "string" && payload.message.trim()
+        ? payload.message.trim()
+        : status === "success"
+          ? "Payment successful"
+          : status === "cancelled"
+            ? "Payment cancelled"
+            : status === "failed"
+              ? "Payment failed"
+              : "Payment pending",
+    bill: billRow
+      ? {
+          raisedAmount: Number(billRow.raisedAmount ?? 0) || 0,
+          goalAmount: Number(billRow.goalAmount ?? 0) || 0,
+        }
+      : null,
+  };
 }
 
 /** Subscribes to realtime updates for one donation. Returns an unsubscribe function. */

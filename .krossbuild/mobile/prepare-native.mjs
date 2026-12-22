@@ -86,7 +86,6 @@ for (const [name, feature] of Object.entries(FEATURES)) if (!used[name] && !(nam
 if (!used.notifications) delete manifest.dependencies['expo-device'];
 // Installed apps can take newer screens without a new store build; the runner picks the version that fits this Expo release.
 if (config.manifestUrl) manifest.dependencies['expo-updates'] = manifest.dependencies['expo-updates'] || '*';
-fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
 
 // 4. Identity, version and permissions come from the saved mobile settings.
 const appJson = JSON.parse(read(path.join(app, 'app.json')));
@@ -137,6 +136,30 @@ expo.plugins = [
   ...plugins,
 ];
 
+// A generated app can name a config plugin without naming its package. Restore the
+// standard splash-screen package, and leave local or explicitly installed plugins
+// alone. An unavailable third-party plugin must not stop the entire phone build.
+const AUTO_INSTALL_PLUGINS = { 'expo-splash-screen': '~58.0.15' };
+const installedPackages = { ...(manifest.devDependencies || {}), ...manifest.dependencies };
+const addedPackages = [];
+const removedPlugins = [];
+expo.plugins = expo.plugins.filter((plugin) => {
+  const name = pluginName(plugin);
+  if (typeof name !== 'string' || name.startsWith('.') || name.startsWith('/')) return true;
+  const packageName = name.startsWith('@') ? name.split('/').slice(0, 2).join('/') : name.split('/')[0];
+  if (installedPackages[packageName]) return true;
+  const version = AUTO_INSTALL_PLUGINS[packageName];
+  if (version) {
+    manifest.dependencies[packageName] = version;
+    installedPackages[packageName] = version;
+    addedPackages.push(packageName);
+    return true;
+  }
+  removedPlugins.push(name);
+  return false;
+});
+fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+
 // 5. Icon: the app's own, else the website's, else a plain placeholder.
 const iconPath = path.join(app, 'assets', 'icon.png');
 let icon = expo.icon && fs.existsSync(path.join(app, expo.icon)) ? 'app' : null;
@@ -160,7 +183,8 @@ if (!updateOnly) {
   }
   fs.copyFileSync(path.join(tools, 'Fastfile.native'), path.join(tools, 'fastlane/Fastfile'));
 }
-console.log(JSON.stringify({ backend: sharedHost || 'none', features: used, icon, backendNotifications: !!expo.android.googleServicesFile, plugins: expo.plugins.map(pluginName), updates: !!expo.updates }));
+if (removedPlugins.length) console.warn('Skipped unavailable native plugins: ' + removedPlugins.join(', '));
+console.log(JSON.stringify({ backend: sharedHost || 'none', features: used, icon, backendNotifications: !!expo.android.googleServicesFile, plugins: expo.plugins.map(pluginName), addedPackages, removedPlugins, updates: !!expo.updates }));
 
 function plainPng(size, [r, g, b]) {
   const row = Buffer.alloc(1 + size * 3);

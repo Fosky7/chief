@@ -1,13 +1,30 @@
 import { useCallback, useEffect, useState } from "react";
-import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { Card, CategoryBadge, ProgressBar, StatusBadge } from "@/components/ui/Card";
+import { Card, CategoryBadge, GlossyBanner, ProgressBar, StatusBadge } from "@/components/ui/Card";
+import { BillStatusBanners } from "@/components/BillCard";
+import { ProofCard } from "@/components/ProofCard";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import { TextField } from "@/components/ui/TextField";
-import { EmptyState, ErrorState, LoadingState, SignInPrompt } from "@/components/RequestState";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PermissionState,
+  SignInPrompt,
+} from "@/components/RequestState";
 import { fetchBillById, fetchBillRaised, requireBackend } from "@/lib/backend";
 import { CONTENT_MAX_WIDTH, useLayout } from "@/lib/layout";
 import { useSession } from "@/lib/session";
@@ -29,6 +46,68 @@ function friendlyPaymentError(error: unknown, fallback: string): string {
   }
   return fallback;
 }
+
+function formatDueDate(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  try {
+    return d.toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric" });
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * The glossy Chief Violet banner at the top of a bill: the bill's real cover
+ * image when it has one, a branded violet fallback otherwise, with the
+ * category and status badges sitting on top of it.
+ */
+function BillBanner({ bill }: { bill: Bill }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const cover = (bill.imageUrl ?? "").trim();
+  const showImage = cover.length > 0 && !imageFailed;
+  const goal = bill.goalAmount > 0 ? bill.goalAmount : bill.amount;
+  const pct = progressPercent(bill.raised, goal);
+
+  return (
+    <GlossyBanner style={styles.bannerPad} accessibilityLabel={`${bill.title} banner`}>
+      {showImage ? (
+        <View style={styles.bannerImageWrap}>
+          <Image
+            source={{ uri: cover }}
+            accessibilityLabel={`${bill.title} cover image`}
+            style={styles.bannerImage}
+            resizeMode="cover"
+            onError={() => setImageFailed(true)}
+          />
+        </View>
+      ) : null}
+
+      <View style={styles.bannerBadges}>
+        <CategoryBadge category={bill.category} style={styles.bannerChip} />
+        <StatusBadge status={bill.status} style={styles.bannerChip} />
+      </View>
+
+      <Text style={styles.bannerTitle} numberOfLines={2}>
+        {bill.title}
+      </Text>
+
+      <ProgressBar
+        percent={pct}
+        accessibilityLabel={`${bill.title} funding progress`}
+        style={styles.bannerTrack}
+      />
+      <View style={styles.bannerProgressRow}>
+        <Text style={styles.bannerRaised}>{formatNaira(bill.raised)}</Text>
+        <Text style={styles.bannerGoal} numberOfLines={1}>
+          of {formatNaira(goal)}
+        </Text>
+        <Text style={styles.bannerPct}>{pct}%</Text>
+      </View>
+    </GlossyBanner>
+  );
+}
+
 
 export default function BillDetailScreen() {
   const palette = usePalette();
@@ -226,22 +305,38 @@ export default function BillDetailScreen() {
           <EmptyState title="Bill not found" message="This bill may have been removed or is not yet approved." />
         ) : (
           <>
+            <BillStatusBanners bill={bill} />
+
+            <BillBanner bill={bill} />
+
             <View style={styles.header}>
-              <View style={styles.badgeRow}>
-                <CategoryBadge category={bill.category} />
-                <StatusBadge status={bill.status} />
-              </View>
               <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
                 {bill.title}
               </Text>
-              {bill.billerName ? (
-                <View style={styles.billerRow}>
-                  <Ionicons name="business-outline" size={15} color={palette.muted} />
-                  <Text style={[styles.biller, { color: palette.muted }]} numberOfLines={1}>
-                    {bill.billerName}
-                  </Text>
-                </View>
-              ) : null}
+              <View style={styles.metaRow}>
+                {bill.dueDate ? (
+                  <View style={styles.metaChip}>
+                    <Ionicons name="calendar-outline" size={14} color={palette.muted} />
+                    <Text style={[styles.metaChipLabel, { color: palette.muted }]}>
+                      Due {formatDueDate(bill.dueDate)}
+                    </Text>
+                  </View>
+                ) : null}
+                {bill.city ? (
+                  <View style={styles.metaChip}>
+                    <Ionicons name="location-outline" size={14} color={palette.muted} />
+                    <Text style={[styles.metaChipLabel, { color: palette.muted }]}>{bill.city}</Text>
+                  </View>
+                ) : null}
+                {bill.requesterName ? (
+                  <View style={styles.metaChip}>
+                    <Ionicons name="person-outline" size={14} color={palette.muted} />
+                    <Text style={[styles.metaChipLabel, { color: palette.muted }]} numberOfLines={1}>
+                      {bill.requesterName}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
 
             <Card style={styles.card}>
@@ -275,6 +370,31 @@ export default function BillDetailScreen() {
               )}
             </Card>
 
+            <View style={styles.infoRow}>
+              <View
+                style={[
+                  styles.infoCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border, shadowColor: palette.shadow },
+                ]}
+              >
+                <Text style={[styles.infoLabel, { color: palette.muted }]}>Biller</Text>
+                <Text style={[styles.infoValue, { color: palette.text }]} numberOfLines={2}>
+                  {bill.billerName || "Not stated"}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.infoCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border, shadowColor: palette.shadow },
+                ]}
+              >
+                <Text style={[styles.infoLabel, { color: palette.muted }]}>Due date</Text>
+                <Text style={[styles.infoValue, { color: palette.text }]} numberOfLines={2}>
+                  {bill.dueDate ? formatDueDate(bill.dueDate) : "Not set"}
+                </Text>
+              </View>
+            </View>
+
             <View
               style={[
                 styles.panel,
@@ -285,10 +405,65 @@ export default function BillDetailScreen() {
                 },
               ]}
             >
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>Description</Text>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Story</Text>
               <Text style={[styles.story, { color: palette.muted }]}>
-                {bill.story && bill.story.trim().length > 0 ? bill.story : "No description was provided for this bill."}
+                {bill.story && bill.story.trim().length > 0
+                  ? bill.story
+                  : "The requester hasn't added a story yet."}
               </Text>
+            </View>
+
+            <View
+              style={[
+                styles.panel,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                  shadowColor: palette.shadow,
+                },
+              ]}
+            >
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: palette.text }]}>
+                Proof of bill
+              </Text>
+              <Text style={[styles.proofHint, { color: palette.muted }]}>
+                {bill.proofFiles.length === 0
+                  ? "Proof documents are private. They open through short-lived secure links for the bill owner and the review team only."
+                  : `${
+                      bill.proofFiles.length === 1
+                        ? "1 proof file attached to this bill."
+                        : `${bill.proofFiles.length} proof files attached to this bill.`
+                    } Evidence is private and opens through short-lived secure links for the bill owner and the review team only.`}
+              </Text>
+
+              {bill.proofFiles.length === 0 ? (
+                <View
+                  style={[
+                    styles.proofEmpty,
+                    { borderColor: palette.border, backgroundColor: palette.background },
+                  ]}
+                >
+                  <Ionicons name="document-outline" size={20} color={palette.muted} />
+                  <Text style={[styles.proofEmptyText, { color: palette.muted }]}>
+                    No proof documents are attached to this bill.
+                  </Text>
+                </View>
+              ) : !accountsAvailable ? (
+                <Notice tone="error" text="Accounts are not available right now, so private proofs cannot be opened." />
+              ) : sessionLoading ? (
+                <LoadingState label="Checking your account…" />
+              ) : !session ? (
+                <PermissionState
+                  title="Proof is private"
+                  message="Sign in as the bill owner or a reviewer to open the proof attached to this bill."
+                />
+              ) : (
+                <View style={styles.proofList}>
+                  {bill.proofFiles.map((file, index) => (
+                    <ProofCard key={`${file.path ?? file.url}-${index}`} file={file} />
+                  ))}
+                </View>
+              )}
             </View>
 
             <View
@@ -340,6 +515,58 @@ export default function BillDetailScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  bannerPad: { padding: spacing.md, gap: spacing.sm },
+  bannerImageWrap: {
+    borderRadius: radius.md,
+    overflow: "hidden",
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.24)",
+  },
+  bannerImage: { width: "100%", height: 168 },
+
+  bannerBadges: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  bannerChip: { maxWidth: "52%" },
+  bannerTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "800", lineHeight: 26 },
+  bannerTrack: { backgroundColor: "rgba(255,255,255,0.28)", borderColor: "rgba(255,255,255,0.34)" },
+  bannerProgressRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  bannerRaised: { color: "#FFFFFF", fontSize: 16, fontWeight: "800" },
+  bannerGoal: { color: "rgba(255,255,255,0.82)", fontSize: 13, flex: 1 },
+  bannerPct: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
+  metaRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
+  metaChip: { flexDirection: "row", alignItems: "center", gap: 5 },
+  metaChipLabel: { fontSize: 13 },
+  infoRow: { flexDirection: "row", gap: spacing.sm },
+  infoCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: 4,
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  infoLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase" },
+  infoValue: { fontSize: 15, fontWeight: "700" },
+  proofHint: { fontSize: 13, lineHeight: 19 },
+  bannerStack: { gap: spacing.sm },
+  proofEmpty: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  proofEmptyText: { fontSize: 14, flex: 1 },
+  proofList: { gap: spacing.sm },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -404,10 +631,12 @@ const styles = StyleSheet.create({
   amount: { fontSize: 28, fontWeight: "800" },
   amountLabel: { fontSize: 13 },
   track: { marginTop: spacing.xs },
-  progressRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  progressHeading: { fontSize: 16, fontWeight: "800" },
+  progressSummary: { fontSize: 14 },
+  progressRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.xs },
   raised: { fontSize: 15, fontWeight: "700" },
-  goal: { fontSize: 13, flex: 1 },
-  pct: { fontSize: 15, fontWeight: "800" },
+  goal: { fontSize: 13 },
+  pct: { fontSize: 14, fontWeight: "800" },
   remaining: { fontSize: 14 },
   sectionTitle: { fontSize: 18, fontWeight: "700" },
   story: { fontSize: 15, lineHeight: 22 },

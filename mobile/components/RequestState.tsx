@@ -14,6 +14,18 @@ export function LoadingState({ label = "Loading…" }: { label?: string }) {
   );
 }
 
+/** Soft placeholder block shown while a bill banner or section loads. */
+export function BannerSkeleton({ height = 200 }: { height?: number }) {
+  const palette = usePalette();
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.skeleton, { height, backgroundColor: palette.surface, borderColor: palette.border }]}
+    />
+  );
+}
+
 /** Shown when a fetch succeeded but returned nothing. */
 export function EmptyState({
   title,
@@ -49,7 +61,15 @@ export function EmptyState({
 }
 
 /** Shown when a fetch failed. Never renders raw backend error text. */
-export function ErrorState({ message, onRetry }: { message?: string; onRetry?: () => void }) {
+export function ErrorState({
+  message,
+  hint,
+  onRetry,
+}: {
+  message?: string;
+  hint?: string;
+  onRetry?: () => void;
+}) {
   const palette = usePalette();
   return (
     <View
@@ -65,7 +85,9 @@ export function ErrorState({ message, onRetry }: { message?: string; onRetry?: (
       <Text accessibilityRole="header" style={[styles.title, { color: palette.danger }]}>
         {message ?? "Something went wrong."}
       </Text>
-      <Text style={[styles.label, { color: palette.muted }]}>Check your connection and try again.</Text>
+      <Text style={[styles.label, { color: palette.muted }]}>
+        {hint ?? "Check your connection and try again."}
+      </Text>
       {onRetry ? (
         <Pressable
           accessibilityRole="button"
@@ -131,8 +153,44 @@ export function SignInPrompt({
   );
 }
 
+/**
+ * Shown when the viewer is signed in but is not allowed to see something —
+ * for example private proof evidence that belongs to another account. It
+ * never pretends the content is missing and never offers a retry that
+ * cannot succeed.
+ */
+export function PermissionState({
+  title = "You don't have access to this",
+  message,
+  icon = "lock-closed-outline",
+}: {
+  title?: string;
+  message: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+}) {
+  const palette = usePalette();
+  return (
+    <View
+      accessibilityRole="alert"
+      style={[
+        styles.box,
+        { borderColor: palette.border, backgroundColor: palette.surface, shadowColor: palette.shadow },
+      ]}
+    >
+      <View style={[styles.iconWell, styles.iconWellSmall, { backgroundColor: palette.background, borderColor: palette.border }]}>
+        <Ionicons name={icon} size={24} color={palette.primary} />
+      </View>
+      <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
+        {title}
+      </Text>
+      <Text style={[styles.label, { color: palette.muted }]}>{message}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center", paddingVertical: spacing.xl, gap: spacing.sm },
+  skeleton: { borderRadius: radius.lg, borderWidth: 1 },
   emptyCard: {
     borderWidth: 1,
     borderRadius: radius.lg,

@@ -2,10 +2,10 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { Check } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { submitBill, BillValidationError } from "@/services/bills";
+import { submitBill, BillValidationError, type SavedBill } from "@/services/bills";
 import { ImageUpload } from "@/components/ImageUpload";
 import { useAuth } from "@/hooks/useAuth";
-import { proofSelectionError } from "@/types";
+import { MAX_PROOF_FILES, PROOF_ACCEPT, PROOF_ALLOWANCE_HINT, proofSelectionError } from "@/types";
 
 const CATEGORIES = ["Electricity", "Rent", "School fees", "Medical", "Water", "Internet"];
 
@@ -56,6 +56,7 @@ export function BillSubmissionForm() {
   const [errors, setErrors] = useState<Errors>({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [savedBill, setSavedBill] = useState<SavedBill | null>(null);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const { signIn } = useAuth();
   const [authEmail, setAuthEmail] = useState("");
@@ -113,7 +114,7 @@ export function BillSubmissionForm() {
     }
     setSubmitting(true);
     try {
-      await submitBill({
+      const saved = await submitBill({
         title: title.trim(),
         story: story.trim(),
         category,
@@ -122,12 +123,17 @@ export function BillSubmissionForm() {
         dueDate,
         proofFiles: proofs,
       });
+      setSavedBill(saved);
       setDone(true);
     } catch (err) {
       if (err instanceof BillValidationError) {
         const { proofFile, proofFiles, ...rest } = err.errors;
         const proofMessage = proofFiles ?? proofFile;
         setErrors(proofMessage ? { ...rest, proof: proofMessage } : rest);
+      } else if (err instanceof Error && /proof upload failed/i.test(err.message)) {
+        // Upload/attach failure: keep the message next to the proof picker so
+        // the requester knows which evidence has to be re-attached.
+        setErrors({ proof: err.message });
       } else {
         setErrors({ form: err instanceof Error ? err.message : "Could not submit your bill. Please try again." });
       }
@@ -147,9 +153,23 @@ export function BillSubmissionForm() {
           Thanks! “{title}” for {formatNairaDigits(amountDigits)} was submitted. Our team will check your proof of bill
           before it goes live to donors.
         </p>
+        {proofs.length > 0 ? (
+          <p data-testid="submitted-proof-count" className="mt-2 text-sm text-muted-foreground">
+            {proofs.length} of {MAX_PROOF_FILES} proof files attached to this bill.
+          </p>
+        ) : null}
+        {savedBill?.id ? (
+          <Link
+            to="/bills/$id"
+            params={{ id: savedBill.id }}
+            className="bg-brand-gradient mt-8 inline-block rounded-xl px-5 py-3 font-semibold text-primary-foreground shadow-elegant"
+          >
+            View your bill
+          </Link>
+        ) : null}
         <Link
           to="/"
-          className="bg-brand-gradient mt-8 inline-block rounded-xl px-5 py-3 font-semibold text-primary-foreground shadow-elegant"
+          className={`${savedBill?.id ? "mt-3" : "mt-8"} inline-block rounded-xl border border-border px-5 py-3 font-semibold text-foreground hover:bg-muted`}
         >
           Back to home
         </Link>
@@ -258,13 +278,25 @@ export function BillSubmissionForm() {
         </section>
         <section className={sectionCls} aria-label="Proof">
           <SectionTitle step={3} title="Proof" hint="Attach the invoice so our team can verify it." />
+          <p data-testid="proof-picker-hint" className="text-sm text-muted-foreground">
+            Pick photos or PDF documents of the bill. {PROOF_ALLOWANCE_HINT}
+          </p>
           <ImageUpload
             id="bill-proof"
             label="Proof of bill"
+            accept={PROOF_ACCEPT}
             files={proofs}
             onFilesChange={setProofs}
             error={errors.proof}
           />
+          <p className="text-xs text-muted-foreground">
+            Proof files stay private. Only you and our review team can open them.
+          </p>
+          {proofs.length > 0 ? (
+            <p data-testid="proof-count" className="mt-2 text-xs text-muted-foreground">
+              {proofs.length} of {MAX_PROOF_FILES} proof files attached. They'll be uploaded when you submit.
+            </p>
+          ) : null}
         </section>
         {err("form")}
         <button

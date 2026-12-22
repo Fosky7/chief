@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { formatNaira, fundedPercent } from "@/lib/currency";
+import { formatFileSize, normalizeProofFiles, proofAttachmentLabel, type ProofPreview } from "@/types";
+import { loadProofPreviews } from "@/services/bills";
 import { CategoryBadge, GlowBackdrop, GradientButton, ProgressBar } from "@/components/ui/brand";
 import { DonateSheet } from "@/components/DonateSheet";
 import { useBillRealtime, type BillDetail } from "@/hooks/useBillRealtime";
@@ -23,6 +26,72 @@ type BadgeCategory = Parameters<typeof CategoryBadge>[0]["category"];
 
 const shimmer =
   "animate-shimmer rounded-2xl bg-[linear-gradient(90deg,var(--muted)_0%,var(--card)_50%,var(--muted)_100%)]";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const db = supabase as any;
+
+type StatusBannerSpec = {
+  testId: string;
+  icon: string;
+  tone: string;
+  role: "status" | "alert";
+  title: string;
+  detail: string;
+};
+
+/**
+ * The banner shown above the bill details for a status that needs explaining.
+ * Statuses without anything to say (a plain approved bill) return null so no
+ * banner is rendered at all.
+ */
+function statusBannerFor(bill: BillDetail, rejectionReason: string | null): StatusBannerSpec | null {
+  const status = (bill.status ?? "").trim().toLowerCase();
+  if (status === "pending") {
+    return {
+      testId: "bill-status-banner-pending",
+      icon: "⏳",
+      tone: "border-brand-saffron/40 bg-brand-saffron/15",
+      role: "status",
+      title: "Pending review",
+      detail: "Our team is verifying the invoice and biller details. Donations open once it's approved.",
+    };
+  }
+  if (status === "rejected" || status === "declined") {
+    return {
+      testId: "bill-status-banner-rejected",
+      icon: "!",
+      tone: "border-destructive/40 bg-destructive/10",
+      role: "alert",
+      title: "Bill not approved",
+      detail: rejectionReason
+        ? `Reason: ${rejectionReason}`
+        : "This bill didn't pass review, so donations are closed.",
+    };
+  }
+  if (status === "funded") {
+    return {
+      testId: "bill-status-banner-funded",
+      icon: "✓",
+      tone: "border-success/40 bg-success/10",
+      role: "status",
+      title: "Fully funded",
+      detail: "This bill has reached its goal. Thank you to everyone who gave.",
+    };
+  }
+  if (status === "paid") {
+    return {
+      testId: "bill-status-banner-paid",
+      icon: "✓",
+      tone: "border-success/40 bg-success/10",
+      role: "status",
+      title: "Bill paid",
+      detail: "The raised funds were sent to the biller and this bill is settled.",
+    };
+  }
+  return null;
+}
 
 function formatDate(iso: string | null): string {
   if (!iso) return "Not set";
@@ -180,11 +249,65 @@ function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
   const [notice, setNotice] = useState<PaymentNotice | null>(null);
   const [raisedOverride, setRaisedOverride] = useState<number | null>(null);
   const handledReference = useRef<string | null>(null);
+  const [proofs, setProofs] = useState<ProofPreview[]>([]);
+  const [proofsLoading, setProofsLoading] = useState(true);
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<ProofPreview | null>(null);
 
   // A new bill id should not keep a previous bill's optimistic total.
   useEffect(() => {
     setRaisedOverride(null);
   }, [bill.id]);
+
+  // Load the bill's stored proof evidence (private objects are read through
+  // signed links) and the admin rejection reason, which only this view shows.
+  useEffect(() => {
+    let active = true;
+    setLightbox(null);
+
+    if (!UUID_RE.test(bill.id)) {
+      setProofs([]);
+      setRejectionReason(null);
+      setProofsLoading(false);
+      return;
+    }
+
+    setProofsLoading(true);
+    (async () => {
+      let previews: ProofPreview[] = [];
+      let reason: string | null = null;
+      try {
+        const { data } = await db.from("bills").select("*").eq("id", bill.id).maybeSingle();
+        if (data) {
+          const record = data as Record<string, unknown>;
+          const files = normalizeProofFiles(record.proof_files ?? record.proof_url);
+          if (files.length > 0) previews = await loadProofPreviews(files).catch(() => []);
+          const rawReason = record.rejection_reason;
+          reason = typeof rawReason === "string" && rawReason.trim() ? rawReason.trim() : null;
+        }
+      } catch {
+        previews = [];
+      }
+      if (!active) return;
+      setProofs(previews);
+      setRejectionReason(reason);
+      setProofsLoading(false);
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [bill.id]);
+
+  // Escape closes the enlarged proof preview.
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightbox(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightbox]);
 
   // Returning from Paystack checkout: verify the reference server-side.
   useEffect(() => {
@@ -232,6 +355,7 @@ function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
   const remaining = Math.max(bill.goal - raised, 0);
   const pending = bill.status === "pending";
   const canDonate = bill.status === "approved" && remaining > 0;
+  const statusBanner = statusBannerFor(bill, rejectionReason);
 
   async function handlePay(amount: number) {
     const invalid = validateDonationAmount(amount, remaining);
@@ -263,17 +387,18 @@ function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
           <span aria-hidden="true">←</span> All bills
         </Link>
 
-        {pending && (
+        {statusBanner && (
           <div
-            role="status"
-            className="mt-4 flex items-start gap-3 rounded-2xl border border-brand-saffron/40 bg-brand-saffron/15 px-5 py-4"
+            role={statusBanner.role}
+            data-testid={statusBanner.testId}
+            className={`mt-4 flex items-start gap-3 rounded-2xl border px-5 py-4 ${statusBanner.tone}`}
           >
-            <span aria-hidden="true" className="mt-0.5 text-lg">⏳</span>
+            <span aria-hidden="true" className="mt-0.5 text-lg">
+              {statusBanner.icon}
+            </span>
             <div>
-              <p className="font-semibold text-foreground">Pending review</p>
-              <p className="text-sm text-muted-foreground">
-                Our team is verifying the invoice and biller details. Donations open once it's approved.
-              </p>
+              <p className="font-semibold text-foreground">{statusBanner.title}</p>
+              <p className="text-sm text-muted-foreground">{statusBanner.detail}</p>
             </div>
           </div>
         )}
@@ -319,6 +444,76 @@ function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
                 <dd className="mt-1.5 font-semibold text-foreground">{formatDate(bill.dueDate)}</dd>
               </div>
             </dl>
+
+            <section aria-labelledby="evidence-heading" data-testid="bill-evidence" className="mt-8">
+              <h2 id="evidence-heading" className="text-xl font-semibold">
+                Evidence
+              </h2>
+              {proofsLoading ? (
+                <div aria-busy="true" className="mt-3">
+                  <p className="sr-only">Loading evidence…</p>
+                  <div aria-hidden="true" className={`h-44 w-full ${shimmer}`} />
+                </div>
+              ) : proofs.length === 0 ? (
+                <p
+                  data-testid="evidence-empty"
+                  className="mt-3 rounded-2xl border border-dashed border-border bg-muted/40 px-5 py-6 text-sm text-muted-foreground"
+                >
+                  No evidence yet — the requester hasn't attached a photo or document for this bill.
+                </p>
+              ) : (
+                <ul className="mt-3 grid gap-4 sm:grid-cols-2">
+                  {proofs.map((proof, index) => {
+                    const label = proofAttachmentLabel(proof);
+                    const isImage = proof.kind === "image";
+                    return (
+                      <li
+                        key={`${proof.url}-${index}`}
+                        data-testid="evidence-item"
+                        className="glass rounded-2xl p-4"
+                      >
+                        {proof.previewUrl ? (
+                          isImage ? (
+                            <button
+                              type="button"
+                              onClick={() => setLightbox(proof)}
+                              aria-label={`Open larger preview of ${label}`}
+                              className="block w-full overflow-hidden rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            >
+                              <img
+                                src={proof.previewUrl}
+                                alt={label}
+                                className="h-44 w-full rounded-xl object-cover transition hover:opacity-90"
+                              />
+                            </button>
+                          ) : (
+                            <a
+                              href={proof.previewUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Open document ${label}`}
+                              className="flex h-44 w-full items-center justify-center rounded-xl border border-border bg-muted/40 text-sm font-semibold text-primary hover:bg-muted"
+                            >
+                              Open document
+                            </a>
+                          )
+                        ) : (
+                          <div className="flex h-44 w-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/40 text-sm text-muted-foreground">
+                            Preview unavailable
+                          </div>
+                        )}
+                        <p className="mt-3 truncate text-sm font-semibold text-foreground">{label}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {isImage ? "Photo" : "Document"}
+                          {proof.size > 0 ? ` · ${formatFileSize(proof.size)}` : ""}
+                        </p>
+                        {proof.error ? <p className="mt-2 text-xs text-destructive">{proof.error}</p> : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
           </article>
 
           <aside className="lg:sticky lg:top-24 lg:self-start">
@@ -375,6 +570,38 @@ function BillView({ bill, live }: { bill: BillDetail; live: boolean }) {
           </aside>
         </div>
       </div>
+
+      {lightbox && lightbox.previewUrl ? (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setLightbox(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Preview of ${proofAttachmentLabel(lightbox)}`}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-dvh w-full max-w-3xl overflow-y-auto rounded-2xl bg-background p-4 shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between gap-4">
+              <p className="truncate text-sm font-semibold">{proofAttachmentLabel(lightbox)}</p>
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                aria-label="Close preview"
+                className="rounded-full p-2 transition-colors hover:bg-muted"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <img
+              src={lightbox.previewUrl}
+              alt={proofAttachmentLabel(lightbox)}
+              className="mx-auto max-h-[70dvh] w-auto rounded-xl object-contain"
+            />
+          </div>
+        </div>
+      ) : null}
 
       <DonateSheet
         open={donateOpen}

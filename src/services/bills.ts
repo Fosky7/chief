@@ -1,10 +1,21 @@
 import { supabase } from "@/integrations/supabase/client";
 import {
+  removeProofObjects,
+  signProofUrl,
+  uploadProofBytes,
+  type ProofUploadCandidate,
+} from "@/lib/backend";
+import {
   MAX_PROOF_FILES,
   normalizeProofFiles,
+  proofAttachmentLabel,
   proofSelectionError,
   rejectionStateOf,
+  summarizeProofEvidence,
+  toProofAttachments,
+  type ProofEvidenceSummary,
   type ProofFileRef,
+  type ProofPreview,
 } from "@/types";
 
 export const BILL_PROOFS_BUCKET = "bill-proofs";
@@ -31,6 +42,8 @@ export interface SavedBill {
   proofUrl: string;
   proofFiles: ProofFileRef[];
   amount: number;
+  /** Count/names of the stored proof evidence for quick UI summaries. */
+  proofEvidence?: ProofEvidenceSummary;
 }
 
 /** Selected proof files, mixing the legacy single field with the new list. */
@@ -39,6 +52,49 @@ export function proofFilesOf(input: Pick<NewBillInput, "proofFile" | "proofFiles
     return input.proofFiles.slice(0, MAX_PROOF_FILES);
   }
   return input.proofFile ? [input.proofFile] : [];
+}
+
+/** Summary of stored proof files used by the form and detail views. */
+export function buildProofEvidence(files: ProofFileRef[]): ProofEvidenceSummary {
+  return summarizeProofEvidence(files);
+}
+
+const BUCKET_MARKER = `/${BILL_PROOFS_BUCKET}/`;
+const DIRECT_PREVIEW_RE = /^(https?:\/\/|data:|blob:)/i;
+
+/**
+ * Resolves preview links for a bill's stored proof evidence. Private bucket
+ * objects are read through short-lived signed links; already-public image URLs
+ * are used as-is. Never throws: a single unresolvable attachment carries its
+ * own `error` so the rest of the evidence still previews.
+ */
+export async function loadProofPreviews(files: ProofFileRef[]): Promise<ProofPreview[]> {
+  const attachments = toProofAttachments(files);
+  return Promise.all(
+    attachments.map(async (attachment) => {
+      const reference = attachment.url ?? "";
+      const isDirect = DIRECT_PREVIEW_RE.test(reference) && !reference.includes(BUCKET_MARKER);
+      if (isDirect) {
+        return { ...attachment, name: proofAttachmentLabel(attachment), previewUrl: reference, error: null };
+      }
+      try {
+        const signed = await signProofUrl(reference);
+        return {
+          ...attachment,
+          name: proofAttachmentLabel(attachment),
+          previewUrl: signed.url,
+          error: signed.url ? null : (signed.error ?? "Preview unavailable."),
+        };
+      } catch (e) {
+        return {
+          ...attachment,
+          name: proofAttachmentLabel(attachment),
+          previewUrl: null,
+          error: e instanceof Error ? e.message : "Preview unavailable.",
+        };
+      }
+    }),
+  );
 }
 
 /** Parse a naira amount typed by a user, e.g. "₦250,000" -> 250000. */
@@ -86,61 +142,44 @@ export class BillValidationError extends Error {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
 
-function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return new Promise<T>((resolve) => {
-    const timer = setTimeout(() => resolve(fallback), ms);
-    promise.then(
-      (v) => {
-        clearTimeout(timer);
-        resolve(v);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(fallback);
-      },
-    );
-  });
+/**
+ * Adapts a browser `File` to the shared upload candidate. `File` is a `Blob`,
+ * so the bytes are passed as the blob itself (its own `bytes()` method would
+ * otherwise collide with the candidate field name).
+ */
+function proofUploadCandidate(file: File): ProofUploadCandidate {
+  return { name: file.name, size: file.size, type: file.type, bytes: file };
 }
 
+/**
+ * Uploads one proof file into the private `bill-proofs` bucket through the
+ * shared backend service (same bucket, ownership path and signed-link rules as
+ * the phone app) and returns its stored object path.
+ */
 export async function uploadBillProof(file: File, userId: string | null): Promise<string> {
-  const ext = (file.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const path = `${userId ?? "anonymous"}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-  // Never let a slow/unavailable storage bucket block the bill insert.
-  const { error } = (await withTimeout(
-    Promise.resolve(
-      db.storage.from(BILL_PROOFS_BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false }),
-    ) as Promise<{ error: { message: string } | null }>,
-    8000,
-    { error: { message: "Upload timed out" } },
-  )) as { error: { message: string } | null };
-  if (error) {
-    // Storage unavailable: keep small proofs inline so review can still see them.
-    if (file.size <= 1.5 * 1024 * 1024) return await fileToDataUrl(file);
-    throw new Error(`Proof upload failed: ${error.message}`);
-  }
-  const { data } = db.storage.from(BILL_PROOFS_BUCKET).getPublicUrl(path);
-  return (data?.publicUrl as string) || path;
+  const stored = await uploadProofBytes(proofUploadCandidate(file), userId);
+  return stored.url;
 }
 
-/** Uploads every selected proof file and returns their stored references. */
+/**
+ * Uploads every selected proof file and returns their stored references.
+ * If any upload fails, the objects already stored are removed so a failed
+ * submission leaves no orphaned evidence behind.
+ */
 export async function uploadBillProofs(files: File[], userId: string | null): Promise<ProofFileRef[]> {
   const problem = proofSelectionError(files);
   if (problem) throw new Error(problem);
   const stored: ProofFileRef[] = [];
-  for (const file of files) {
-    const url = await uploadBillProof(file, userId);
-    stored.push({ url, name: file.name, size: file.size, type: file.type || "" });
+  try {
+    for (const file of files) {
+      stored.push(await uploadProofBytes(proofUploadCandidate(file), userId));
+    }
+  } catch (err) {
+    const paths = stored.map((item) => item.url);
+    if (paths.length > 0) await removeProofObjects(paths).catch(() => undefined);
+    throw err;
   }
   return stored;
-}
-
-function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("Could not read the proof file"));
-    reader.readAsDataURL(file);
-  });
 }
 
 const CATEGORY_GROUPS: Record<string, string> = {
@@ -277,6 +316,7 @@ export async function submitBill(input: NewBillInput): Promise<SavedBill> {
     status: "pending",
     proofUrl,
     proofFiles: uploaded,
+    proofEvidence: buildProofEvidence(uploaded),
     amount,
   };
 }

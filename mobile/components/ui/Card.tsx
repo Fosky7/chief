@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { tapFeedback } from "@/lib/device/haptics";
-import { categoryTint, radius, spacing, usePalette } from "@/lib/theme";
+import { brand, categoryTint, radius, spacing, usePalette } from "@/lib/theme";
 
 /* ------------------------------------------------------------------ */
 /* Card                                                                */
@@ -59,6 +59,34 @@ export function InnerPanel({ children, style }: { children: ReactNode; style?: S
   const palette = usePalette();
   return (
     <View style={[styles.inner, { backgroundColor: palette.surface, borderColor: palette.border }, style]}>{children}</View>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Glossy banner                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The glossy Chief Violet banner shell used at the top of bill details. It is
+ * only the branded frame: the bill's real artwork, chips, title and progress
+ * are layered on top by the screen, so it never invents imagery or text.
+ */
+export function GlossyBanner({
+  children,
+  style,
+  accessibilityLabel,
+}: {
+  children?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <View accessibilityLabel={accessibilityLabel} style={[styles.banner, { shadowColor: brand.violet900 }, style]}>
+      <View pointerEvents="none" style={[styles.bannerSheen, styles.bannerSheenTop]} />
+      <View pointerEvents="none" style={[styles.bannerSheen, styles.bannerSheenBottom]} />
+      <View pointerEvents="none" style={styles.bannerGloss} />
+      {children}
+    </View>
   );
 }
 
@@ -162,6 +190,42 @@ const styles = StyleSheet.create({
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
   badgeText: { fontSize: 12, fontWeight: "700", letterSpacing: 0.2 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.32)",
+    backgroundColor: "rgba(255, 255, 255, 0.18)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  chipText: { color: brand.white, fontSize: 12, fontWeight: "700", letterSpacing: 0.2 },
   track: { height: 10, borderRadius: 999, borderWidth: 1, overflow: "hidden" },
   fill: { height: "100%", borderRadius: 999 },
+  banner: {
+    borderRadius: radius.lg,
+    overflow: "hidden",
+    backgroundColor: brand.violet700,
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 5,
+  },
+  bannerSheen: {
+    position: "absolute",
+    borderRadius: 999,
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
+  },
+  bannerSheenTop: { width: 220, height: 220, top: -120, right: -60 },
+  bannerSheenBottom: { width: 180, height: 180, bottom: -110, left: -40, backgroundColor: "rgba(244, 63, 94, 0.22)" },
+  bannerGloss: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    height: "46%",
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
+  },
 });

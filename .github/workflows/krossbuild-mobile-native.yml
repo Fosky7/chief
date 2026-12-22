@@ -63,6 +63,8 @@ jobs:
           set -eo pipefail
           npm install --no-audit --no-fund
           npx expo install --fix
+      - name: Render branded launcher icons
+        run: node .krossbuild/mobile/render-native-icon.mjs
       - name: Create store screenshots from the app's own screens
         if: env.KROSS_MODE != 'test'
         continue-on-error: true

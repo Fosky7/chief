@@ -6,11 +6,20 @@ interface Props {
   label: string;
   onPress: () => void;
   variant?: "primary" | "secondary" | "ghost";
+  /** `sm` is for compact inline actions such as remove/retry on a file row. */
+  size?: "md" | "sm";
   busy?: boolean;
   disabled?: boolean;
 }
 
-export function Button({ label, onPress, variant = "primary", busy = false, disabled = false }: Props) {
+export function Button({
+  label,
+  onPress,
+  variant = "primary",
+  size = "md",
+  busy = false,
+  disabled = false,
+}: Props) {
   const palette = usePalette();
   const primary = variant === "primary";
   const ghost = variant === "ghost";
@@ -24,6 +33,7 @@ export function Button({ label, onPress, variant = "primary", busy = false, disa
       onPress={() => { tapFeedback(); onPress(); }}
       style={({ pressed }) => [
         styles.base,
+        size === "sm" ? styles.compact : null,
         primary ? [styles.primary, { shadowColor: palette.shadow ?? "#4C1D95" }] : null,
         {
           backgroundColor: primary ? palette.primary : ghost ? "transparent" : palette.surface,
@@ -35,7 +45,7 @@ export function Button({ label, onPress, variant = "primary", busy = false, disa
     >
       {busy
         ? <ActivityIndicator color={textColor} />
-        : <Text style={[styles.label, { color: textColor }]}>{label}</Text>}
+        : <Text style={[styles.label, size === "sm" ? styles.compactLabel : null, { color: textColor }]}>{label}</Text>}
     </Pressable>
   );
 }
@@ -56,6 +66,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
+  compact: { minHeight: 40, paddingHorizontal: spacing.md, borderRadius: radius.sm },
+  compactLabel: { fontSize: 14 },
   pressed: { opacity: 0.94, transform: [{ scale: 0.98 }] },
   pressedSoft: { opacity: 0.86, transform: [{ scale: 0.99 }] },
   dimmed: { opacity: 0.6 },

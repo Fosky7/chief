@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
+import { prepareIcon } from './native-icon.mjs';
 
 const config = JSON.parse(process.env.KROSS_CONFIG || '{}');
 const platform = process.env.KROSS_PLATFORM;
@@ -158,19 +158,9 @@ expo.plugins = expo.plugins.filter((plugin) => {
   removedPlugins.push(name);
   return false;
 });
+// 5. Preserve a supplied icon, otherwise use the app's own brand artwork.
+const icon = prepareIcon({ repo, app, expo, manifest, label });
 fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
-
-// 5. Icon: the app's own, else the website's, else a plain placeholder.
-const iconPath = path.join(app, 'assets', 'icon.png');
-let icon = expo.icon && fs.existsSync(path.join(app, expo.icon)) ? 'app' : null;
-if (!icon) {
-  fs.mkdirSync(path.dirname(iconPath), { recursive: true });
-  const website = ['public/icon-1024.png', 'public/icon-512.png', 'public/android-chrome-512x512.png', 'public/icon.png', 'public/logo.png', 'public/apple-touch-icon.png']
-    .map((file) => path.join(repo, file)).find((file) => fs.existsSync(file) && fs.statSync(file).size > 1000);
-  if (website) { fs.copyFileSync(website, iconPath); icon = 'website'; }
-  else { fs.writeFileSync(iconPath, plainPng(1024, [31, 94, 255])); icon = 'placeholder'; }
-  expo.icon = './assets/icon.png';
-}
 fs.writeFileSync(path.join(app, 'app.json'), JSON.stringify(appJson, null, 2) + '\n');
 
 // 6. Store listing text and the signing lane.
@@ -185,18 +175,3 @@ if (!updateOnly) {
 }
 if (removedPlugins.length) console.warn('Skipped unavailable native plugins: ' + removedPlugins.join(', '));
 console.log(JSON.stringify({ backend: sharedHost || 'none', features: used, icon, backendNotifications: !!expo.android.googleServicesFile, plugins: expo.plugins.map(pluginName), addedPackages, removedPlugins, updates: !!expo.updates }));
-
-function plainPng(size, [r, g, b]) {
-  const row = Buffer.alloc(1 + size * 3);
-  for (let x = 0; x < size; x += 1) row.set([r, g, b], 1 + x * 3);
-  const raw = Buffer.concat(Array.from({ length: size }, () => row));
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const length = Buffer.alloc(4); length.writeUInt32BE(data.length);
-    const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(body) >>> 0);
-    return Buffer.concat([length, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0); header.writeUInt32BE(size, 4); header.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-}

@@ -46,13 +46,21 @@ jobs:
       KROSS_SOURCE_URL: ${{ secrets.KROSS_MOBILE_SOURCE_URL }}
     steps:
       - uses: actions/checkout@v4
-      - name: Use the published website version
-        if: fromJSON(inputs.config).source == 'published'
-        run: node .krossbuild/mobile/use-published-source.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
+      - name: Use the published website version
+        if: fromJSON(inputs.config).source == 'published'
+        run: node .krossbuild/mobile/use-published-source.mjs
+      - name: Set up Android Java
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        if: matrix.platform == 'android'
+        uses: android-actions/setup-android@v3
       - name: Build web application
         run: |
           set -eo pipefail

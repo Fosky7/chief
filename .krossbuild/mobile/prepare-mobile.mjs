@@ -108,7 +108,7 @@ if (platform === 'android') {
   const gradlePath = path.join(root, 'android/app/build.gradle');
   let gradle = fs.readFileSync(gradlePath, 'utf8');
   gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode ' + Number(config.buildNumber)).replace(/versionName\s+"[^"]+"/, 'versionName "' + config.versionName + '"');
-  gradle += "\n// Read signing credentials only from the cloud runner's secret environment.\nandroid {\n    signingConfigs {\n        krossRelease {\n            storeFile file('../../upload.jks')\n            storePassword System.getenv('KROSS_ANDROID_STORE_PASSWORD')\n            keyAlias 'upload'\n            keyPassword System.getenv('KROSS_ANDROID_KEY_PASSWORD')\n        }\n    }\n    buildTypes {\n        release {\n            signingConfig signingConfigs.krossRelease\n        }\n    }\n}\n";
+  gradle += "\n// Read signing credentials only from the cloud runner's secret environment.\nandroid {\n    signingConfigs {\n        krossRelease {\n            storeFile file('../../upload.jks')\n            storePassword System.getenv('KROSS_ANDROID_STORE_PASSWORD')\n            keyAlias 'upload'\n            keyPassword System.getenv('KROSS_ANDROID_KEY_PASSWORD')\n        }\n    }\n    buildTypes {\n        release {\n            signingConfig signingConfigs.krossRelease\n            // A website shell gains nothing from code shrinking, and shrinking can remove what the app needs to start.\n            minifyEnabled false\n            shrinkResources false\n        }\n    }\n}\n";
   fs.writeFileSync(gradlePath, gradle);
   const manifestPath = path.join(root, 'android/app/src/main/AndroidManifest.xml');
   let manifest = fs.readFileSync(manifestPath, 'utf8');

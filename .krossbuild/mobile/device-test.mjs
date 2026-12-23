@@ -32,7 +32,11 @@ try {
     const running = () => (sh('adb', ['shell', 'pidof', appId]).stdout || '').trim().length > 0;
     let started = false;
     for (let attempt = 0; attempt < 30 && !started; attempt += 1) { await sleep(2000); started = running(); }
-    if (!started) throw new Error('The app did not start within a minute.');
+    if (!started) {
+      // Say why when Android recorded it, so a failed start names its own cause.
+      const why = /FATAL EXCEPTION[\s\S]{0,700}/.exec(sh('adb', ['logcat', '-d', '-s', 'AndroidRuntime:E']).stdout || '');
+      throw new Error('The app did not start within a minute.' + (why ? ' Android reported: ' + why[0].replace(/\s+/g, ' ').slice(0, 600) : ''));
+    }
     // Still running after its first screens have had time to draw.
     await sleep(15000);
     const crash = /FATAL EXCEPTION[\s\S]{0,600}/.exec(sh('adb', ['logcat', '-d', '-s', 'AndroidRuntime:E', 'ReactNativeJS:E']).stdout || '');

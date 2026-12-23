@@ -22,6 +22,8 @@ jobs:
       matrix:
         platform: ${{ fromJSON(inputs.config).platforms }}
     runs-on: ${{ matrix.platform == 'ios' && 'macos-latest' || 'ubuntu-latest' }}
+    # A build that stops answering ends by itself instead of running for hours.
+    timeout-minutes: 90
     env:
       KROSS_CONFIG: ${{ inputs.config }}
       KROSS_BUILD_ID: ${{ matrix.platform == 'ios' && fromJSON(inputs.config).iosBuildId || fromJSON(inputs.config).androidBuildId }}
@@ -123,10 +125,13 @@ jobs:
       - name: Start the app on an Android emulator
         if: env.KROSS_MODE == 'test' && matrix.platform == 'android'
         continue-on-error: true
+        timeout-minutes: 15
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
+          cores: 3
+          ram-size: 4096M
           target: google_apis
           profile: pixel_6
           disable-animations: true
@@ -142,6 +147,7 @@ jobs:
       - name: Start the app on an iPhone simulator
         if: env.KROSS_MODE == 'test' && matrix.platform == 'ios'
         continue-on-error: true
+        timeout-minutes: 15
         run: node .krossbuild/mobile/device-test.mjs
       - name: Report the simulator result
         if: env.KROSS_MODE == 'test'

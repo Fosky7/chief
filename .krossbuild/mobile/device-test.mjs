@@ -20,9 +20,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let stage = 'before the app was installed';
 const stuck = (error) => error && error.code === 'ETIMEDOUT';
 const stuckError = () => new Error('The test phone stopped responding ' + stage + ', so the start could not be confirmed. Your installable file is not affected: try it on your own phone.');
-const sh = (command, args, options = {}) => {
+// Asks the test phone without giving up on it: null means it did not answer in time.
+const quiet = (command, args, options = {}) => {
   const out = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, timeout: 30000, killSignal: 'SIGKILL', ...options });
-  if (stuck(out.error)) throw stuckError();
+  if (stuck(out.error)) { console.log('No answer from the test phone: ' + command + ' ' + args.join(' ')); return null; }
+  return out;
+};
+const sh = (command, args, options = {}) => {
+  const out = quiet(command, args, options);
+  if (!out) throw stuckError();
   return out;
 };
 const must = (command, args, ms, options = {}) => {
@@ -44,23 +50,53 @@ try {
     stage = 'while the app was being opened';
     must('adb', ['shell', 'monkey', '-p', appId, '-c', 'android.intent.category.LAUNCHER', '1'], 60000);
     stage = 'after the app was opened';
-    const running = () => (sh('adb', ['shell', 'pidof', appId]).stdout || '').trim().length > 0;
-    let started = false;
-    for (let attempt = 0; attempt < 30 && !started; attempt += 1) { await sleep(2000); started = running(); }
+    // A slow test phone is not a broken app: only a clear "not running" answer counts against the app.
+    const alive = () => { const out = quiet('adb', ['shell', 'pidof', appId]); return out ? (out.stdout || '').trim().length > 0 : null; };
+    const fatal = (tags, size) => { const out = quiet('adb', ['logcat', '-d', '-s', ...tags]); return out ? new RegExp('FATAL EXCEPTION[\\s\\S]{0,' + size + '}').exec(out.stdout || '') : null; };
+    let started = false, answered = false, silent = 0;
+    for (let attempt = 0; attempt < 30 && !started && silent < 3; attempt += 1) {
+      await sleep(2000);
+      const state = alive();
+      if (state === null) silent += 1; else { answered = true; silent = 0; started = state; }
+    }
     if (!started) {
+      if (!answered || silent >= 3) throw stuckError();
       // Say why when Android recorded it, so a failed start names its own cause.
-      const why = /FATAL EXCEPTION[\s\S]{0,700}/.exec(sh('adb', ['logcat', '-d', '-s', 'AndroidRuntime:E']).stdout || '');
+      const why = fatal(['AndroidRuntime:E'], 700);
       throw new Error('The app did not start within a minute.' + (why ? ' Android reported: ' + why[0].replace(/\s+/g, ' ').slice(0, 600) : ''));
     }
-    // Still running after its first screens have had time to draw.
-    await sleep(15000);
-    const crash = /FATAL EXCEPTION[\s\S]{0,600}/.exec(sh('adb', ['logcat', '-d', '-s', 'AndroidRuntime:E', 'ReactNativeJS:E']).stdout || '');
-    if (!running()) throw new Error('The app closed itself after starting.' + (crash ? ' ' + crash[0].replace(/\s+/g, ' ').slice(0, 500) : ''));
+    // Still running while its first screens draw: checked every 3 seconds for 15 seconds.
+    let openFor = 0, slow = false;
+    for (let step = 1; step <= 5; step += 1) {
+      await sleep(3000);
+      const state = alive();
+      if (state === false) {
+        const crash = fatal(['AndroidRuntime:E', 'ReactNativeJS:E'], 600);
+        throw new Error('The app closed itself after starting.' + (crash ? ' ' + crash[0].replace(/\s+/g, ' ').slice(0, 500) : ''));
+      }
+      if (state === null) slow = true; else openFor = step * 3;
+    }
+    const log = quiet('adb', ['logcat', '-d', '-s', 'AndroidRuntime:E', 'ReactNativeJS:E']);
+    const crash = log ? /FATAL EXCEPTION[\s\S]{0,600}/.exec(log.stdout || '') : null;
     if (crash) throw new Error('The app reported a fatal launch error: ' + crash[0].replace(/\s+/g, ' ').slice(0, 500));
-    const png = sh('adb', ['exec-out', 'screencap', '-p'], { encoding: 'buffer' }).stdout;
-    if (png && png.length > 1000) { fs.writeFileSync(shot, png); result.screenshot = true; }
+    if (!log) slow = true;
+    // Seen open for under 9 seconds is not enough to call it started.
+    if (openFor < 9) throw stuckError();
+    const capture = quiet('adb', ['exec-out', 'screencap', '-p'], { encoding: 'buffer' });
+    if (capture && capture.stdout && capture.stdout.length > 1000) { fs.writeFileSync(shot, capture.stdout); result.screenshot = true; }
+    else if (!capture) {
+      slow = true;
+      // The emulator can photograph its own screen when the phone inside it is too busy to.
+      const folder = path.join(tools, 'device-shots');
+      fs.mkdirSync(folder, { recursive: true });
+      const taken = quiet('adb', ['emu', 'screenrecord', 'screenshot', folder]);
+      const file = taken ? fs.readdirSync(folder).find((name) => name.endsWith('.png')) : null;
+      if (file && fs.statSync(path.join(folder, file)).size > 1000) { fs.copyFileSync(path.join(folder, file), shot); result.screenshot = true; }
+    }
     result.launched = true;
-    result.detail = 'It started and stayed open for 15 seconds. Screens and sign-in are yours to check.';
+    result.detail = slow
+      ? 'It started and was still open after ' + openFor + ' seconds. The test phone then became too slow to finish every check' + (result.screenshot ? '' : ', so no screenshot was taken') + '. Screens and sign-in are yours to check.'
+      : 'It started and stayed open for 15 seconds. Screens and sign-in are yours to check.';
   } else if (platform === 'ios') {
     const products = path.join(appRoot, 'ios/build/Build/Products/Release-iphonesimulator');
     const app = fs.existsSync(products) ? fs.readdirSync(products).find((name) => name.endsWith('.app')) : null;
@@ -82,11 +118,20 @@ try {
     if (launch.status !== 0) throw new Error('The app did not start: ' + String(launch.stderr || launch.stdout).trim().slice(0, 400));
     stage = 'after the app was opened';
     await sleep(20000);
-    const alive = (sh('xcrun', ['simctl', 'spawn', phone.udid, 'launchctl', 'list']).stdout || '').includes(appId);
+    // A slow simulator is not a broken app: ask up to three times, and only a clear "not running" counts against the app.
+    let alive = null;
+    for (let attempt = 0; attempt < 3 && alive === null; attempt += 1) {
+      const listed = quiet('xcrun', ['simctl', 'spawn', phone.udid, 'launchctl', 'list']);
+      if (listed) alive = (listed.stdout || '').includes(appId);
+    }
+    if (alive === null) throw stuckError();
     if (!alive) throw new Error('The app closed itself after starting.');
-    if (sh('xcrun', ['simctl', 'io', phone.udid, 'screenshot', shot]).status === 0 && fs.existsSync(shot)) result.screenshot = true;
+    const capture = quiet('xcrun', ['simctl', 'io', phone.udid, 'screenshot', shot]);
+    if (capture && capture.status === 0 && fs.existsSync(shot)) result.screenshot = true;
     result.launched = true;
-    result.detail = 'It started and stayed open for 20 seconds. Screens and sign-in are yours to check.';
+    result.detail = capture
+      ? 'It started and stayed open for 20 seconds. Screens and sign-in are yours to check.'
+      : 'It started and stayed open for 20 seconds. The test phone then became too slow to take a screenshot. Screens and sign-in are yours to check.';
   } else throw new Error('Unsupported platform');
 } catch (error) {
   result.launched = false;

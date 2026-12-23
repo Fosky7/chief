@@ -19,7 +19,7 @@ fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
     ...(config.privacy?.usesBiometrics ? { 'capacitor-native-biometric': '^4.2.2' } : {}),
     ...(config.privacy?.storesWalletSecrets ? { 'capacitor-secure-storage-plugin': '^0.15.0' } : {})
   },
-  devDependencies: { '@playwright/test': '^1.58.0', 'serve': '^14.2.4' }
+  devDependencies: { '@playwright/test': '^1.58.0', 'serve': '^14.2.4', '@resvg/resvg-js': '2.6.2' }
 }, null, 2));
 fs.writeFileSync(path.join(root, 'capacitor.config.json'), JSON.stringify({
   appId: config.appId, appName: config.appName, webDir: 'www',

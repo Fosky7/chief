@@ -16,7 +16,19 @@ const shot = path.join(tools, 'device-shot.png');
 const resultFile = path.join(tools, 'device-test.json');
 const appId = String(config.appId || '');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const sh = (command, args, options = {}) => spawnSync(command, args, { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, ...options });
+// Every command sent to the test phone has a time limit: a frozen phone must end the check, never hold the build open.
+let stage = 'before the app was installed';
+const stuck = (error) => error && error.code === 'ETIMEDOUT';
+const stuckError = () => new Error('The test phone stopped responding ' + stage + ', so the start could not be confirmed. Your installable file is not affected: try it on your own phone.');
+const sh = (command, args, options = {}) => {
+  const out = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024, timeout: 30000, killSignal: 'SIGKILL', ...options });
+  if (stuck(out.error)) throw stuckError();
+  return out;
+};
+const must = (command, args, ms, options = {}) => {
+  try { return execFileSync(command, args, { stdio: 'inherit', timeout: ms, killSignal: 'SIGKILL', ...options }); }
+  catch (error) { if (stuck(error)) throw stuckError(); throw error; }
+};
 const result = { platform, device: '', launched: false, detail: '', screenshot: false, screens: [] };
 // Fast mode deliberately does not navigate screens, match text or sign in.
 
@@ -26,9 +38,12 @@ try {
     const apk = path.join(appRoot, 'android/app/build/outputs/apk/release/app-release.apk');
     if (!fs.existsSync(apk)) throw new Error('The Android test file was not built.');
     result.device = 'Android emulator (' + (sh('adb', ['shell', 'getprop', 'ro.build.version.release']).stdout || '').trim() + ')';
-    execFileSync('adb', ['install', '-r', apk], { stdio: 'inherit' });
+    stage = 'while the app was being installed';
+    must('adb', ['install', '-r', apk], 240000);
     sh('adb', ['logcat', '-c']);
-    execFileSync('adb', ['shell', 'monkey', '-p', appId, '-c', 'android.intent.category.LAUNCHER', '1'], { stdio: 'inherit' });
+    stage = 'while the app was being opened';
+    must('adb', ['shell', 'monkey', '-p', appId, '-c', 'android.intent.category.LAUNCHER', '1'], 60000);
+    stage = 'after the app was opened';
     const running = () => (sh('adb', ['shell', 'pidof', appId]).stdout || '').trim().length > 0;
     let started = false;
     for (let attempt = 0; attempt < 30 && !started; attempt += 1) { await sleep(2000); started = running(); }
@@ -51,18 +66,21 @@ try {
     const app = fs.existsSync(products) ? fs.readdirSync(products).find((name) => name.endsWith('.app')) : null;
     if (!app) throw new Error('The iPhone simulator build was not produced.');
     // A zipped copy of the simulator app, for the clickable cloud phone. Made first so a failed start below does not lose it.
-    try { execFileSync('ditto', ['-c', '-k', '--keepParent', path.join(products, app), path.join(tools, 'simulator-app.zip')]); } catch { /* the start test does not need it */ }
-    const listed = JSON.parse(execFileSync('xcrun', ['simctl', 'list', 'devices', 'available', '-j'], { encoding: 'utf8' }));
+    try { execFileSync('ditto', ['-c', '-k', '--keepParent', path.join(products, app), path.join(tools, 'simulator-app.zip')], { timeout: 180000, killSignal: 'SIGKILL' }); } catch { /* the start test does not need it */ }
+    const listed = JSON.parse(must('xcrun', ['simctl', 'list', 'devices', 'available', '-j'], 60000, { encoding: 'utf8', stdio: 'pipe' }));
     const phones = Object.entries(listed.devices).filter(([runtime]) => /iOS/.test(runtime)).sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true }))
       .flatMap(([, devices]) => devices).filter((device) => /^iPhone/.test(device.name));
     const phone = phones.find((device) => !/SE|mini/i.test(device.name)) || phones[0];
     if (!phone) throw new Error('The cloud machine has no iPhone simulator.');
     result.device = phone.name + ' simulator';
-    sh('xcrun', ['simctl', 'boot', phone.udid]);
-    execFileSync('xcrun', ['simctl', 'bootstatus', phone.udid, '-b'], { stdio: 'inherit', timeout: 300000 });
-    execFileSync('xcrun', ['simctl', 'install', phone.udid, path.join(products, app)], { stdio: 'inherit' });
+    sh('xcrun', ['simctl', 'boot', phone.udid], { timeout: 120000 });
+    must('xcrun', ['simctl', 'bootstatus', phone.udid, '-b'], 300000);
+    stage = 'while the app was being installed';
+    must('xcrun', ['simctl', 'install', phone.udid, path.join(products, app)], 240000);
+    stage = 'while the app was being opened';
     const launch = sh('xcrun', ['simctl', 'launch', phone.udid, appId]);
     if (launch.status !== 0) throw new Error('The app did not start: ' + String(launch.stderr || launch.stdout).trim().slice(0, 400));
+    stage = 'after the app was opened';
     await sleep(20000);
     const alive = (sh('xcrun', ['simctl', 'spawn', phone.udid, 'launchctl', 'list']).stdout || '').includes(appId);
     if (!alive) throw new Error('The app closed itself after starting.');
@@ -76,3 +94,5 @@ try {
 }
 fs.writeFileSync(resultFile, JSON.stringify(result));
 console.log(JSON.stringify(result));
+// Leave at once: nothing left running may keep the cloud machine waiting.
+process.exit(0);

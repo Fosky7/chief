@@ -77,6 +77,8 @@ jobs:
           npm install --prefix .krossbuild/mobile
           .krossbuild/mobile/node_modules/.bin/playwright install chromium
           node .krossbuild/mobile/prepare-mobile.mjs dist
+      - name: Render branded launcher icons
+        run: node .krossbuild/mobile/render-wrapper-icon.mjs
       - name: Generate store screenshots
         if: env.KROSS_MODE != 'test'
         run: node .krossbuild/mobile/capture-store-screenshots.mjs
